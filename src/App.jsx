@@ -400,6 +400,23 @@ const INITIAL_STANDINGS = [
   }
 ];
 
+function safeSave(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore Safari QuotaExceededError / private-mode storage errors
+  }
+}
+
+function safeLoad(key, fallback) {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? JSON.parse(saved) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function sittingMatchesCategory(sit, categoryMode) {
   if (!sit) return false;
   if (Array.isArray(sit.allowedModes) && sit.allowedModes.length > 0) {
@@ -456,7 +473,7 @@ function TopThreePodium({ topThree, formatSecs, currentUserName }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-stretch sm:items-end pt-2 pb-1">
       {slots.map(({ rank, item, isCenter }) => {
-        const isMe = currentUserName && item.name.toLowerCase() === currentUserName.toLowerCase();
+        const isMe = currentUserName && (item.name || '').toLowerCase() === currentUserName.toLowerCase();
 
         const cardStyle =
           rank === 1
@@ -583,15 +600,9 @@ export default function App() {
     return params.get('exam') || null;
   });
 
-  const [userAttemptHistory, setUserAttemptHistory] = useState(() => {
-    const saved = localStorage.getItem('aia_user_attempt_history');
-    return saved ? JSON.parse(saved) : {};
-  });
+  const [userAttemptHistory, setUserAttemptHistory] = useState(() => safeLoad('aia_user_attempt_history', {}));
 
-  const [studentResultsHistory, setStudentResultsHistory] = useState(() => {
-    const saved = localStorage.getItem('aia_student_results_history');
-    return saved ? JSON.parse(saved) : [];
-  });
+  const [studentResultsHistory, setStudentResultsHistory] = useState(() => safeLoad('aia_student_results_history', []));
 
   const [homeRankingTab, setHomeRankingTab] = useState('students');
   const [rankingFilter, setRankingFilter] = useState('overall');
@@ -608,55 +619,27 @@ export default function App() {
   const [copiedExamLinkId, setCopiedExamLinkId] = useState(null);
   const [savedPage, setSavedPage] = useState(0);
 
-  const [courses, setCourses] = useState(() => {
-    const saved = localStorage.getItem('aia_courses');
-    return saved ? JSON.parse(saved) : DEFAULT_SUBJECT_CATALOG;
-  });
-  const [sittings, setSittings] = useState(() => {
-    const saved = localStorage.getItem('aia_sittings');
-    return saved ? JSON.parse(saved) : INITIAL_SITTINGS;
-  });
-  const [accessCodes, setAccessCodes] = useState(() => {
-    const saved = localStorage.getItem('aia_access_codes');
-    return saved ? JSON.parse(saved) : INITIAL_CODES;
-  });
-  const [announcements, setAnnouncements] = useState(() => {
-    const saved = localStorage.getItem('aia_announcements');
-    return saved ? JSON.parse(saved) : INITIAL_ANNOUNCEMENTS;
-  });
-  const [platformConfig, setPlatformConfig] = useState(() => {
-    const saved = localStorage.getItem('aia_platform_config');
-    return saved
-      ? JSON.parse(saved)
-      : {
-          whatsappNumber: '2348000000000',
-          organiserEmail: 'ayodejiakin2020@gmail.com',
-          adminPin: '2026'
-        };
-  });
-  const [auditLogs, setAuditLogs] = useState(() => {
-    const saved = localStorage.getItem('aia_audit_logs');
-    return saved
-      ? JSON.parse(saved)
-      : [{ id: 'al_1', action: 'Initialized AIA Mock Platform', target: 'System', time: 'Today' }];
-  });
+  const [courses, setCourses] = useState(() => safeLoad('aia_courses', DEFAULT_SUBJECT_CATALOG));
+  const [sittings, setSittings] = useState(() => safeLoad('aia_sittings', INITIAL_SITTINGS));
+  const [accessCodes, setAccessCodes] = useState(() => safeLoad('aia_access_codes', INITIAL_CODES));
+  const [announcements, setAnnouncements] = useState(() => safeLoad('aia_announcements', INITIAL_ANNOUNCEMENTS));
+  const [platformConfig, setPlatformConfig] = useState(() =>
+    safeLoad('aia_platform_config', {
+      whatsappNumber: '2348000000000',
+      organiserEmail: 'ayodejiakin2020@gmail.com',
+      adminPin: '2026'
+    })
+  );
+  const [auditLogs, setAuditLogs] = useState(() =>
+    safeLoad('aia_audit_logs', [
+      { id: 'al_1', action: 'Initialized AIA Mock Platform', target: 'System', time: 'Today' }
+    ])
+  );
 
-  const [questionBank, setQuestionBank] = useState(() => {
-    const saved = localStorage.getItem('aia_question_bank');
-    return saved ? JSON.parse(saved) : INITIAL_QUESTION_BANK;
-  });
-  const [standings, setStandings] = useState(() => {
-    const saved = localStorage.getItem('aia_standings');
-    return saved ? JSON.parse(saved) : INITIAL_STANDINGS;
-  });
-  const [bookmarks, setBookmarks] = useState(() => {
-    const saved = localStorage.getItem('aia_bookmarks');
-    return saved ? JSON.parse(saved) : [];
-  });
-  const [flaggedReports, setFlaggedReports] = useState(() => {
-    const saved = localStorage.getItem('aia_reports');
-    return saved ? JSON.parse(saved) : [];
-  });
+  const [questionBank, setQuestionBank] = useState(() => safeLoad('aia_question_bank', INITIAL_QUESTION_BANK));
+  const [standings, setStandings] = useState(() => safeLoad('aia_standings', INITIAL_STANDINGS));
+  const [bookmarks, setBookmarks] = useState(() => safeLoad('aia_bookmarks', []));
+  const [flaggedReports, setFlaggedReports] = useState(() => safeLoad('aia_reports', []));
   const [notifications] = useState([
     { id: 'n1', title: 'AIA Official Mock 1.0 is open for attempts', time: 'Just now' },
     { id: 'n2', title: 'Re-open any past or held exam result from "My Results"', time: '1h ago' }
@@ -688,7 +671,7 @@ export default function App() {
   useEffect(() => {
     try {
       if (activeExamSession) {
-        localStorage.setItem('aia_active_exam_session', JSON.stringify(activeExamSession));
+        safeSave('aia_active_exam_session', activeExamSession);
       } else {
         localStorage.removeItem('aia_active_exam_session');
       }
@@ -825,7 +808,7 @@ export default function App() {
               prof?.department || session.user.user_metadata?.department || 'Physiotherapy'
           };
           setUser(activeProfile);
-          localStorage.setItem('aia_active_user', JSON.stringify(activeProfile));
+          safeSave('aia_active_user', activeProfile);
         }
       });
 
@@ -843,7 +826,7 @@ export default function App() {
           supabase.from('sittings').select('*').order('created_at', { ascending: false }),
           supabase.from('access_codes').select('*').order('created_at', { ascending: false }),
           supabase.from('questions').select('*').order('created_at', { ascending: false }),
-          supabase.from('exam_results').select('*').order('created_at', { ascending: true }),
+          supabase.from('exam_results').select('id, user_id, email, student_name, institution, department, sitting_id, mode, title, total_questions, correct_count, percentage, time_spent_seconds, created_at').order('created_at', { ascending: true }),
           supabase.from('announcements').select('*').order('created_at', { ascending: false }).limit(5),
           supabase.from('platform_settings').select('*').eq('id', 1).maybeSingle()
         ]);
@@ -924,9 +907,9 @@ export default function App() {
             id: r.id,
             userId: r.user_id,
             email: r.email || '',
-            name: r.student_name,
+            name: r.student_name || 'Candidate',
             institution: r.institution || 'Lagos State University (LASU / LASUCOM)',
-            dept: r.department,
+            dept: r.department || 'General',
             sittingId:
               r.sitting_id ||
               (r.mode === 'BUNDLED' && r.title ? 'combo__' + r.title : 'sit-mock-1'),
@@ -961,40 +944,42 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('aia_courses', JSON.stringify(courses));
+    safeSave('aia_courses', courses);
   }, [courses]);
   useEffect(() => {
-    localStorage.setItem('aia_sittings', JSON.stringify(sittings));
+    safeSave('aia_sittings', sittings);
   }, [sittings]);
   useEffect(() => {
-    localStorage.setItem('aia_access_codes', JSON.stringify(accessCodes));
+    safeSave('aia_access_codes', accessCodes);
   }, [accessCodes]);
   useEffect(() => {
-    localStorage.setItem('aia_announcements', JSON.stringify(announcements));
+    safeSave('aia_announcements', announcements);
   }, [announcements]);
   useEffect(() => {
-    localStorage.setItem('aia_platform_config', JSON.stringify(platformConfig));
+    safeSave('aia_platform_config', platformConfig);
   }, [platformConfig]);
   useEffect(() => {
-    localStorage.setItem('aia_audit_logs', JSON.stringify(auditLogs));
+    safeSave('aia_audit_logs', auditLogs);
   }, [auditLogs]);
   useEffect(() => {
-    localStorage.setItem('aia_question_bank', JSON.stringify(questionBank));
+    safeSave('aia_question_bank', questionBank);
   }, [questionBank]);
   useEffect(() => {
-    localStorage.setItem('aia_standings', JSON.stringify(standings));
+    // Strip heavy question/answer blobs so Safari 5MB localStorage quota is never exceeded
+    const lightStandings = standings.map(({ answers, questions, ...rest }) => rest);
+    safeSave('aia_standings', lightStandings);
   }, [standings]);
   useEffect(() => {
-    localStorage.setItem('aia_bookmarks', JSON.stringify(bookmarks));
+    safeSave('aia_bookmarks', bookmarks);
   }, [bookmarks]);
   useEffect(() => {
-    localStorage.setItem('aia_reports', JSON.stringify(flaggedReports));
+    safeSave('aia_reports', flaggedReports);
   }, [flaggedReports]);
   useEffect(() => {
-    localStorage.setItem('aia_user_attempt_history', JSON.stringify(userAttemptHistory));
+    safeSave('aia_user_attempt_history', userAttemptHistory);
   }, [userAttemptHistory]);
   useEffect(() => {
-    localStorage.setItem('aia_student_results_history', JSON.stringify(studentResultsHistory));
+    safeSave('aia_student_results_history', studentResultsHistory);
   }, [studentResultsHistory]);
 
   useEffect(() => {
@@ -1024,7 +1009,7 @@ export default function App() {
     const standingMatch = standings.find(
       (s) =>
         String(s.sittingId) === String(sitId) &&
-        ((s.email && myEmail && s.email.toLowerCase() === myEmail) || s.name.toLowerCase() === myName)
+        ((s.email && myEmail && s.email.toLowerCase() === myEmail) || (s.name || '').toLowerCase() === myName)
     );
 
     if (standingMatch) {
@@ -1289,7 +1274,7 @@ export default function App() {
     }
 
     setAuthSubmitting(true);
-    const localRegistry = JSON.parse(localStorage.getItem('aia_registered_users') || '{}');
+    const localRegistry = safeLoad('aia_registered_users', {});
 
     try {
       if (isSupabaseConfigured && supabase) {
@@ -1323,7 +1308,7 @@ export default function App() {
                 institution: signInData.user.user_metadata?.institution || formData.institution,
                 department: signInData.user.user_metadata?.department || formData.department
               };
-              localStorage.setItem('aia_active_user', JSON.stringify(profile));
+              safeSave('aia_active_user', profile);
               setUser(profile);
               return;
             }
@@ -1349,8 +1334,8 @@ export default function App() {
           });
 
           localRegistry[cleanEmail] = { ...profile, password: cleanPassword };
-          localStorage.setItem('aia_registered_users', JSON.stringify(localRegistry));
-          localStorage.setItem('aia_active_user', JSON.stringify(profile));
+          safeSave('aia_registered_users', localRegistry);
+          safeSave('aia_active_user', profile);
           setUser(profile);
           return;
         } else {
@@ -1385,14 +1370,14 @@ export default function App() {
                 localRegistry[cleanEmail]?.department ||
                 'Physiotherapy'
             };
-            localStorage.setItem('aia_active_user', JSON.stringify(profile));
+            safeSave('aia_active_user', profile);
             setUser(profile);
             return;
           }
 
           if (localRegistry[cleanEmail] && localRegistry[cleanEmail].password === cleanPassword) {
             const { password, ...savedProfile } = localRegistry[cleanEmail];
-            localStorage.setItem('aia_active_user', JSON.stringify(savedProfile));
+            safeSave('aia_active_user', savedProfile);
             setUser(savedProfile);
             return;
           }
@@ -1418,8 +1403,8 @@ export default function App() {
           department: localRegistry[cleanEmail]?.department || formData.department
         };
         localRegistry[cleanEmail] = { ...profile, password: cleanPassword };
-        localStorage.setItem('aia_registered_users', JSON.stringify(localRegistry));
-        localStorage.setItem('aia_active_user', JSON.stringify(profile));
+        safeSave('aia_registered_users', localRegistry);
+        safeSave('aia_active_user', profile);
         setUser(profile);
       }
     } catch (err) {
@@ -1996,7 +1981,7 @@ export default function App() {
     const alreadyOnLeaderboard = standings.some(
       (s) =>
         String(s.sittingId) === String(finishedSittingId) &&
-        (s.name.toLowerCase() === user.fullName.toLowerCase() ||
+        ((s.name || '').toLowerCase() === user.fullName.toLowerCase() ||
           (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase()))
     );
 
@@ -3806,7 +3791,7 @@ export default function App() {
                 <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border-y border-zinc-200 dark:border-zinc-800">
                   {paginatedOverallStandings.map((s, idx) => {
                     const globalRank = standingsPage * STANDINGS_PER_PAGE + idx + 1;
-                    const isMe = user && s.name.toLowerCase() === user.fullName.toLowerCase();
+                    const isMe = user && (s.name || '').toLowerCase() === user.fullName.toLowerCase();
 
                     return (
                       <div
@@ -4008,7 +3993,7 @@ export default function App() {
                         onChange={(e) => {
                           const updated = { ...user, fullName: e.target.value };
                           setUser(updated);
-                          localStorage.setItem('aia_active_user', JSON.stringify(updated));
+                          safeSave('aia_active_user', updated);
                         }}
                         onBlur={async () => {
                           if (isSupabaseConfigured && supabase && !user.id.startsWith('usr_')) {
@@ -4043,7 +4028,7 @@ export default function App() {
                     onChange={async (val) => {
                       const updated = { ...user, institution: val };
                       setUser(updated);
-                      localStorage.setItem('aia_active_user', JSON.stringify(updated));
+                      safeSave('aia_active_user', updated);
                       if (isSupabaseConfigured && supabase && !user.id.startsWith('usr_')) {
                         await supabase.from('profiles').update({ institution: val }).eq('id', user.id);
                       }
@@ -4058,7 +4043,7 @@ export default function App() {
                     onChange={async (val) => {
                       const updated = { ...user, department: val };
                       setUser(updated);
-                      localStorage.setItem('aia_active_user', JSON.stringify(updated));
+                      safeSave('aia_active_user', updated);
                       if (isSupabaseConfigured && supabase && !user.id.startsWith('usr_')) {
                         await supabase.from('profiles').update({ department: val }).eq('id', user.id);
                       }
@@ -4150,7 +4135,7 @@ export default function App() {
               ) : (
                 modalLeaderboardRows.slice(3).map((row, i) => {
                   const rankNum = i + 4;
-                  const isMe = row.name.toLowerCase() === user.fullName.toLowerCase();
+                  const isMe = (row.name || '').toLowerCase() === user.fullName.toLowerCase();
                   return (
                     <div
                       key={row.id}
