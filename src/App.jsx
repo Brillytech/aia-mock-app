@@ -417,6 +417,51 @@ function safeLoad(key, fallback) {
   }
 }
 
+function isSittingResultsHeld(sit) {
+  if (!sit) return false;
+  if (sit.mode === 'PRACTICE') return false;
+  const relPolicy = sit.releaseMode || (sit.resultsReleased === false ? 'HELD' : 'INSTANT');
+  if (relPolicy === 'HELD') return true;
+  if (relPolicy === 'SCHEDULED' && sit.releaseAt) {
+    return new Date(sit.releaseAt).getTime() > Date.now();
+  }
+  return false;
+}
+
+function getLocalDateKey(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function computeUpdatedStreak(userKey) {
+  if (!userKey) return { count: 1, best: 1, lastDate: getLocalDateKey() };
+  const allStreaks = safeLoad('aia_user_streaks', {});
+  const today = getLocalDateKey(new Date());
+  const yesterdayDate = new Date();
+  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+  const yesterday = getLocalDateKey(yesterdayDate);
+
+  const prev = allStreaks[userKey];
+  let next;
+  if (!prev || !prev.lastDate) {
+    next = { count: 1, best: 1, lastDate: today };
+  } else if (prev.lastDate === today) {
+    const count = Math.max(1, Number(prev.count || 1));
+    next = { count, best: Math.max(count, Number(prev.best || count)), lastDate: today };
+  } else if (prev.lastDate === yesterday) {
+    const count = Math.max(1, Number(prev.count || 1)) + 1;
+    next = { count, best: Math.max(count, Number(prev.best || count)), lastDate: today };
+  } else {
+    next = { count: 1, best: Math.max(1, Number(prev.best || 1)), lastDate: today };
+  }
+
+  allStreaks[userKey] = next;
+  safeSave('aia_user_streaks', allStreaks);
+  return next;
+}
+
 function sittingMatchesCategory(sit, categoryMode) {
   if (!sit) return false;
   if (Array.isArray(sit.allowedModes) && sit.allowedModes.length > 0) {
@@ -461,8 +506,11 @@ function getUniqueFirstAttempts(rows, isSingleSitting = false) {
 // ============================================================================
 // PODIUM FOR 1ST, 2ND, AND 3RD PLACE
 // ============================================================================
-function TopThreePodium({ topThree, formatSecs, currentUserName }) {
+function TopThreePodium({ topThree, formatSecs, currentUserName, compactProgress = 0 }) {
   if (!topThree || topThree.length === 0) return null;
+
+  const p = Math.max(0, Math.min(1, Number(compactProgress) || 0));
+  const isCompact = p >= 0.55;
 
   const slots = [
     { rank: 2, item: topThree[1], isCenter: false },
@@ -470,87 +518,151 @@ function TopThreePodium({ topThree, formatSecs, currentUserName }) {
     { rank: 3, item: topThree[2], isCenter: false }
   ].filter((s) => Boolean(s.item));
 
+  const gridColsClass =
+    slots.length === 1 ? 'grid-cols-1 max-w-xs mx-auto' : slots.length === 2 ? 'grid-cols-2' : 'grid-cols-3';
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-stretch sm:items-end pt-2 pb-1">
+    <div
+      className={`grid ${gridColsClass} items-end transition-all duration-150 ${
+        isCompact ? 'gap-1.5 sm:gap-2 pt-0.5 pb-1' : 'gap-2 sm:gap-3.5 pt-2 pb-1'
+      }`}
+    >
       {slots.map(({ rank, item, isCenter }) => {
-        const isMe = currentUserName && (item.name || '').toLowerCase() === currentUserName.toLowerCase();
+        const isMe =
+          currentUserName && (item.name || '').toLowerCase() === currentUserName.toLowerCase();
+
+        const padY = isCenter
+          ? Math.round(18 - p * 11) // 18px -> 7px
+          : Math.round(13 - p * 7); // 13px -> 6px
+        const padX = Math.round(10 - p * 4); // 10px -> 6px
+        const iconSize = isCenter
+          ? Math.round(46 - p * 22) // 46px -> 24px
+          : Math.round(38 - p * 16); // 38px -> 22px
 
         const cardStyle =
           rank === 1
-            ? 'bg-gradient-to-b from-amber-500/20 via-orange-500/10 to-transparent border-2 border-amber-500/60 shadow-xl shadow-orange-500/10 sm:py-5 order-1 sm:order-2'
+            ? 'bg-gradient-to-b from-amber-500/20 via-orange-500/10 to-white/60 dark:to-zinc-900/60 border-2 border-amber-500/60 shadow-lg shadow-orange-500/10'
             : rank === 2
-            ? 'bg-gradient-to-b from-zinc-300/25 via-zinc-200/10 to-transparent dark:from-zinc-700/30 border border-zinc-300 dark:border-zinc-700 sm:py-4 order-2 sm:order-1'
-            : 'bg-gradient-to-b from-orange-700/20 via-orange-800/5 to-transparent border border-orange-500/30 sm:py-4 order-3';
+            ? 'bg-gradient-to-b from-zinc-300/25 via-zinc-200/10 to-white/60 dark:from-zinc-700/30 dark:to-zinc-900/60 border border-zinc-300 dark:border-zinc-700'
+            : 'bg-gradient-to-b from-orange-700/20 via-orange-800/5 to-white/60 dark:to-zinc-900/60 border border-orange-500/30';
 
-        const iconWrap =
+        const iconBg =
           rank === 1
-            ? 'w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white shadow-lg shadow-orange-500/30'
+            ? 'bg-gradient-to-br from-amber-400 to-orange-600 text-white shadow-md shadow-orange-500/30'
             : rank === 2
-            ? 'w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-zinc-200 to-zinc-400 dark:from-zinc-600 dark:to-zinc-800 text-zinc-900 dark:text-white'
-            : 'w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-700 to-orange-900 text-amber-100';
+            ? 'bg-gradient-to-br from-zinc-200 to-zinc-400 dark:from-zinc-600 dark:to-zinc-800 text-zinc-900 dark:text-white'
+            : 'bg-gradient-to-br from-amber-700 to-orange-900 text-amber-100';
 
         return (
           <div
             key={item.id}
-            className={`relative overflow-hidden rounded-3xl p-4 flex sm:flex-col items-center justify-between sm:justify-center text-left sm:text-center gap-3 min-w-0 max-w-full ${cardStyle}`}
+            style={{
+              paddingTop: `${padY}px`,
+              paddingBottom: `${padY}px`,
+              paddingLeft: `${padX}px`,
+              paddingRight: `${padX}px`
+            }}
+            className={`relative overflow-hidden flex flex-col items-center justify-center text-center min-w-0 max-w-full transition-all duration-150 ${
+              isCompact ? 'rounded-2xl gap-1' : 'rounded-2xl sm:rounded-3xl gap-1.5 sm:gap-2'
+            } ${cardStyle}`}
           >
-            <div className="flex sm:flex-col items-center gap-3 sm:gap-2 min-w-0 flex-1 sm:w-full">
-              <div className="relative flex-shrink-0">
-                <div className={`flex items-center justify-center ${iconWrap}`}>
-                  {rank === 1 ? (
-                    <Trophy className="w-6 h-6 sm:w-7 sm:h-7" />
-                  ) : rank === 2 ? (
-                    <Medal className="w-5 h-5" />
-                  ) : (
-                    <Award className="w-5 h-5" />
-                  )}
-                </div>
-                <span
-                  className={`absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full font-mono text-[10px] font-extrabold ${
-                    rank === 1
-                      ? 'bg-black text-amber-400 border border-amber-400'
-                      : rank === 2
-                      ? 'bg-zinc-800 text-white'
-                      : 'bg-orange-950 text-orange-300'
-                  }`}
-                >
-                  #{rank}
-                </span>
+            <div className="relative flex-shrink-0">
+              <div
+                style={{ width: `${iconSize}px`, height: `${iconSize}px` }}
+                className={`flex items-center justify-center transition-all duration-150 ${
+                  isCompact ? 'rounded-lg' : 'rounded-xl sm:rounded-2xl'
+                } ${iconBg}`}
+              >
+                {rank === 1 ? (
+                  <Trophy
+                    style={{
+                      width: `${Math.round(iconSize * 0.52)}px`,
+                      height: `${Math.round(iconSize * 0.52)}px`
+                    }}
+                  />
+                ) : rank === 2 ? (
+                  <Medal
+                    style={{
+                      width: `${Math.round(iconSize * 0.52)}px`,
+                      height: `${Math.round(iconSize * 0.52)}px`
+                    }}
+                  />
+                ) : (
+                  <Award
+                    style={{
+                      width: `${Math.round(iconSize * 0.52)}px`,
+                      height: `${Math.round(iconSize * 0.52)}px`
+                    }}
+                  />
+                )}
               </div>
-
-              <div className="min-w-0 flex-1 sm:w-full px-1">
-                <div className="flex items-center sm:justify-center gap-1 min-w-0">
-                  <h4
-                    className={`font-extrabold truncate max-w-full ${
-                      isCenter ? 'text-sm sm:text-base' : 'text-xs sm:text-sm'
-                    }`}
-                    title={item.name}
-                  >
-                    {item.name}
-                  </h4>
-                  {isMe && (
-                    <span className="flex-shrink-0 text-[9px] font-mono px-1.5 py-0.5 rounded bg-orange-600 text-white font-bold">
-                      YOU
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-zinc-500 truncate max-w-full" title={item.dept}>
-                  {item.dept}
-                </p>
-              </div>
+              <span
+                className={`absolute -top-1.5 -right-2 px-1.5 py-0.5 rounded-full font-mono font-extrabold leading-none ${
+                  isCompact ? 'text-[8px]' : 'text-[9px] sm:text-[10px]'
+                } ${
+                  rank === 1
+                    ? 'bg-black text-amber-400 border border-amber-400'
+                    : rank === 2
+                    ? 'bg-zinc-800 text-white'
+                    : 'bg-orange-950 text-orange-300'
+                }`}
+              >
+                #{rank}
+              </span>
             </div>
 
-            <div className="text-right sm:text-center font-mono sm:pt-1 flex-shrink-0">
+            <div className="min-w-0 w-full px-0.5">
+              <div className="flex items-center justify-center gap-1 min-w-0">
+                <h4
+                  className={`font-extrabold truncate max-w-full leading-tight ${
+                    isCompact
+                      ? 'text-[10px] sm:text-xs'
+                      : isCenter
+                      ? 'text-xs sm:text-sm'
+                      : 'text-[11px] sm:text-xs'
+                  }`}
+                  title={item.name}
+                >
+                  {item.name}
+                </h4>
+                {isMe && !isCompact && (
+                  <span className="flex-shrink-0 text-[8px] font-mono px-1 py-0.5 rounded bg-orange-600 text-white font-bold">
+                    YOU
+                  </span>
+                )}
+              </div>
+              {p < 0.35 && (
+                <p
+                  style={{ opacity: Math.max(0, 1 - p * 3) }}
+                  className="text-[10px] sm:text-[11px] text-zinc-500 truncate max-w-full mt-0.5"
+                  title={item.dept}
+                >
+                  {item.dept}
+                </p>
+              )}
+            </div>
+
+            <div
+              className={`font-mono flex items-center justify-center flex-wrap ${
+                isCompact ? 'gap-x-1.5 flex-row' : 'flex-col'
+              }`}
+            >
               <span
-                className={`font-extrabold block ${
-                  rank === 1
-                    ? 'text-lg sm:text-xl text-orange-600 dark:text-amber-400'
-                    : 'text-base text-orange-600 dark:text-orange-400'
+                className={`font-extrabold leading-tight ${
+                  isCompact
+                    ? 'text-xs text-orange-600 dark:text-amber-400'
+                    : rank === 1
+                    ? 'text-base sm:text-xl text-orange-600 dark:text-amber-400'
+                    : 'text-sm sm:text-base text-orange-600 dark:text-orange-400'
                 }`}
               >
                 {item.score}%
               </span>
-              <span className="text-[11px] text-teal-600 dark:text-teal-400 font-semibold whitespace-nowrap">
+              <span
+                className={`text-teal-600 dark:text-teal-400 font-semibold whitespace-nowrap ${
+                  isCompact ? 'text-[9px]' : 'text-[10px] sm:text-[11px]'
+                }`}
+              >
                 ⚡ {formatSecs(item.timeSecs)}
               </span>
             </div>
@@ -610,6 +722,8 @@ export default function App() {
   const STANDINGS_PER_PAGE = 8;
 
   const [leaderboardModalConfig, setLeaderboardModalConfig] = useState(null);
+  const [modalScrollProgress, setModalScrollProgress] = useState(0);
+  const [userStreak, setUserStreak] = useState({ count: 1, best: 1, lastDate: getLocalDateKey() });
 
   const [mockDirectorySearch, setMockDirectorySearch] = useState('');
   const [mockDirectoryCategory, setMockDirectoryCategory] = useState('ALL');
@@ -990,6 +1104,14 @@ export default function App() {
     return () => clearInterval(timer);
   }, [announcements.length]);
 
+  // Track real daily login / activity streak per user
+  useEffect(() => {
+    if (!user) return;
+    const key = (user.email || user.id || user.fullName || '').toLowerCase().trim();
+    if (!key) return;
+    setUserStreak(computeUpdatedStreak(key));
+  }, [user?.email, user?.id]);
+
   const getOpenSessionForSitting = (sitId) =>
     openSessions.find((s) => String(s.sitting_id) === String(sitId)) || null;
 
@@ -1205,7 +1327,7 @@ export default function App() {
         setAccessCodes={setAccessCodes}
         questionBank={questionBank}
         setQuestionBank={setQuestionBank}
-        standings={standings}
+        standings={visibleStandings}
         setStandings={setStandings}
         announcements={announcements}
         setAnnouncements={setAnnouncements}
@@ -1255,6 +1377,7 @@ export default function App() {
 
   const handleOpenLeaderboardBadge = (e, config) => {
     e.stopPropagation();
+    setModalScrollProgress(0);
     setLeaderboardModalConfig(config);
   };
 
@@ -1955,6 +2078,7 @@ export default function App() {
         targetSitting.releaseMode || (targetSitting.resultsReleased === false ? 'HELD' : 'INSTANT'),
       releaseAt: targetSitting.releaseAt || null,
       mode: targetSitting.mode,
+      showInstantFeedback: false,
       title: customTitle || targetSitting.title,
       durationSeconds,
       candidateName: user?.fullName || '',
@@ -2065,6 +2189,10 @@ export default function App() {
       }
     }
 
+    if (user) {
+      const sKey = (user.email || user.id || user.fullName || '').toLowerCase().trim();
+      if (sKey) setUserStreak(computeUpdatedStreak(sKey));
+    }
     setLastExamResult(fullResultRecord);
 
     // Mark the server session SUBMITTED quietly (retry once if needed, never block results)
@@ -2128,8 +2256,17 @@ export default function App() {
       return String(b.createdAt || b.id).localeCompare(String(a.createdAt || a.id));
     });
 
+  const isStandingReleased = (row) => {
+    if (!row) return false;
+    const sit = sittings.find((s) => String(s.id) === String(row.sittingId));
+    if (sit) return !isSittingResultsHeld(sit);
+    return true;
+  };
+
+  const visibleStandings = standings.filter(isStandingReleased);
+
   const deptRankings = Object.values(
-    standings.reduce((acc, row) => {
+    visibleStandings.reduce((acc, row) => {
       if (!acc[row.dept]) acc[row.dept] = { dept: row.dept, totalScore: 0, count: 0 };
       acc[row.dept].totalScore += row.score;
       acc[row.dept].count += 1;
@@ -2144,8 +2281,8 @@ export default function App() {
     }))
     .sort((a, b) => b.avgNum - a.avgNum);
 
-  const totalStandingsPages = Math.max(1, Math.ceil(standings.length / STANDINGS_PER_PAGE));
-  const paginatedOverallStandings = standings.slice(
+  const totalStandingsPages = Math.max(1, Math.ceil(visibleStandings.length / STANDINGS_PER_PAGE));
+  const paginatedOverallStandings = visibleStandings.slice(
     standingsPage * STANDINGS_PER_PAGE,
     (standingsPage + 1) * STANDINGS_PER_PAGE
   );
@@ -2153,16 +2290,23 @@ export default function App() {
   const totalSavedPages = Math.max(1, Math.ceil(bookmarks.length / EXAMS_PER_PAGE));
   const visibleBookmarks = bookmarks.slice(savedPage * EXAMS_PER_PAGE, (savedPage + 1) * EXAMS_PER_PAGE);
 
-  const modalLeaderboardRows = leaderboardModalConfig
-    ? getUniqueFirstAttempts(
-        standings.filter((s) =>
+  const modalTargetSitting =
+    leaderboardModalConfig?.type === 'exam'
+      ? sittings.find((s) => String(s.id) === String(leaderboardModalConfig.id)) || null
+      : null;
+  const isModalLeaderboardHeld = Boolean(modalTargetSitting && isSittingResultsHeld(modalTargetSitting));
+
+  const modalLeaderboardRows =
+    leaderboardModalConfig && !isModalLeaderboardHeld
+      ? getUniqueFirstAttempts(
+          visibleStandings.filter((s) =>
+            leaderboardModalConfig.type === 'exam'
+              ? s.sittingId === leaderboardModalConfig.id
+              : s.mode === leaderboardModalConfig.id
+          ),
           leaderboardModalConfig.type === 'exam'
-            ? s.sittingId === leaderboardModalConfig.id
-            : s.mode === leaderboardModalConfig.id
-        ),
-        leaderboardModalConfig.type === 'exam'
-      )
-    : [];
+        )
+      : [];
 
   const activeAnnouncement = announcements[annSlide] || announcements[0] || null;
 
@@ -2404,7 +2548,7 @@ export default function App() {
                 </span>
                 <span className="text-xs font-mono font-bold text-teal-600 dark:text-teal-400">Score + Speed</span>
               </div>
-              <TopThreePodium topThree={standings.slice(0, 3)} formatSecs={formatSecs} />
+              <TopThreePodium topThree={visibleStandings.slice(0, 3)} formatSecs={formatSecs} />
             </div>
           </div>
         </main>
@@ -2497,9 +2641,12 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2 relative">
-            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-teal-500/10 text-teal-700 dark:text-teal-300 text-xs font-bold">
-              <Flame className="w-3.5 h-3.5 fill-teal-500 text-teal-500" />
-              <span className="font-mono">3d</span>
+            <div
+              className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-xl bg-teal-500/10 text-teal-700 dark:text-teal-300 text-xs font-bold"
+              title={`Daily streak: ${userStreak.count} day${userStreak.count === 1 ? '' : 's'} (Best: ${userStreak.best}d)`}
+            >
+              <Flame className="w-3.5 h-3.5 fill-orange-500 text-orange-500" />
+              <span className="font-mono">{userStreak.count}d</span>
             </div>
 
             <button
@@ -3310,7 +3457,7 @@ export default function App() {
 
                 <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border-y border-zinc-200 dark:border-zinc-800">
                   {homeRankingTab === 'students'
-                    ? standings.slice(0, 5).map((student, idx) => (
+                    ? visibleStandings.slice(0, 5).map((student, idx) => (
                         <div
                           key={student.id}
                           className="py-3 flex items-center justify-between gap-2 text-xs min-w-0"
@@ -3757,16 +3904,16 @@ export default function App() {
               </div>
             ) : (
               <div className="space-y-6">
-                {standingsPage === 0 && standings.length > 0 && (
+                {standingsPage === 0 && visibleStandings.length > 0 && (
                   <TopThreePodium
-                    topThree={standings.slice(0, 3)}
+                    topThree={visibleStandings.slice(0, 3)}
                     formatSecs={formatSecs}
                     currentUserName={user?.fullName}
                   />
                 )}
 
                 <div className="flex items-center justify-between text-xs text-zinc-500 pt-2">
-                  <span>Showing {standings.length} verified first attempt(s)</span>
+                  <span>Showing {visibleStandings.length} verified first attempt(s)</span>
                   <div className="flex items-center gap-1.5 font-mono">
                     <button
                       disabled={standingsPage === 0}
@@ -4083,8 +4230,12 @@ export default function App() {
                       <Flame className="w-5 h-5 text-orange-500" />
                     </div>
                     <div>
-                      <h4 className="font-bold text-sm">3-Day Streak</h4>
-                      <p className="text-xs text-zinc-400">Consistent practice</p>
+                      <h4 className="font-bold text-sm">
+                        {userStreak.count}-Day Streak
+                      </h4>
+                      <p className="text-xs text-zinc-400">
+                        Best: {userStreak.best} day{userStreak.best === 1 ? '' : 's'} • Counts daily
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -4118,59 +4269,93 @@ export default function App() {
               </button>
             </div>
 
-            {modalLeaderboardRows.length > 0 && (
-              <TopThreePodium
-                topThree={modalLeaderboardRows.slice(0, 3)}
-                formatSecs={formatSecs}
-                currentUserName={user?.fullName}
-              />
-            )}
-
-            <div className="flex-1 overflow-y-auto divide-y divide-zinc-200 dark:divide-zinc-800 border-y border-zinc-200 dark:border-zinc-800">
-              {modalLeaderboardRows.length === 0 ? (
-                <div className="py-12 text-center space-y-1">
-                  <p className="font-bold text-sm">No attempts recorded yet</p>
-                  <p className="text-xs text-zinc-500">Be the first student to set the #1 record on this exam!</p>
+            {isModalLeaderboardHeld ? (
+              <div className="py-12 px-4 text-center space-y-3 border-y border-zinc-200 dark:border-zinc-800">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+                  <Lock className="w-6 h-6" />
                 </div>
-              ) : (
-                modalLeaderboardRows.slice(3).map((row, i) => {
-                  const rankNum = i + 4;
-                  const isMe = (row.name || '').toLowerCase() === user.fullName.toLowerCase();
-                  return (
-                    <div
-                      key={row.id}
-                      className={`py-3 px-2 flex items-center justify-between gap-2 text-xs ${
-                        isMe ? 'bg-orange-500/10' : ''
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <span className="w-6 h-6 rounded-lg font-mono font-bold flex items-center justify-center bg-zinc-200 dark:bg-zinc-900 text-zinc-500 flex-shrink-0">
-                          {rankNum}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="font-bold truncate">{row.name}</span>
-                            {isMe && (
-                              <span className="flex-shrink-0 text-[9px] font-mono px-1.5 py-0.5 rounded bg-orange-600 text-white font-bold">
-                                YOU
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-[11px] text-zinc-500 block truncate">{row.dept}</span>
-                        </div>
-                      </div>
-
-                      <div className="text-right font-mono flex-shrink-0">
-                        <span className="font-extrabold text-orange-600 block">{row.score}%</span>
-                        <span className="text-[11px] text-teal-600 dark:text-teal-400">
-                          {formatSecs(row.timeSecs)}
-                        </span>
-                      </div>
+                <div className="space-y-1">
+                  <p className="font-extrabold text-sm sm:text-base">
+                    Leaderboard Hidden Until Results Are Released
+                  </p>
+                  <p className="text-xs text-zinc-500 max-w-sm mx-auto leading-relaxed">
+                    The organiser is currently holding results for this sitting. Rankings will appear automatically once results are released.
+                  </p>
+                  {modalTargetSitting?.releaseMode === 'SCHEDULED' && modalTargetSitting?.releaseAt && (
+                    <p className="text-[11px] font-mono font-bold text-orange-600 dark:text-orange-400 pt-1">
+                      Scheduled release: {new Date(modalTargetSitting.releaseAt).toLocaleString()}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div
+                onScroll={(e) => {
+                  const progress = Math.min(1, e.currentTarget.scrollTop / 100);
+                  setModalScrollProgress(progress);
+                }}
+                className="flex-1 min-h-0 overflow-y-auto border-y border-zinc-200 dark:border-zinc-800"
+              >
+                {modalLeaderboardRows.length === 0 ? (
+                  <div className="py-12 text-center space-y-1">
+                    <p className="font-bold text-sm">No attempts recorded yet</p>
+                    <p className="text-xs text-zinc-500">Be the first student to set the #1 record on this exam!</p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="sticky top-0 z-20 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md pb-2 border-b border-zinc-200/70 dark:border-zinc-800/70">
+                      <TopThreePodium
+                        topThree={modalLeaderboardRows.slice(0, 3)}
+                        formatSecs={formatSecs}
+                        currentUserName={user?.fullName}
+                        compactProgress={modalScrollProgress}
+                      />
                     </div>
-                  );
-                })
-              )}
-            </div>
+
+                    {modalLeaderboardRows.length > 3 && (
+                      <div className="divide-y divide-zinc-200 dark:divide-zinc-800 pb-4">
+                        {modalLeaderboardRows.slice(3).map((row, i) => {
+                          const rankNum = i + 4;
+                          const isMe = (row.name || '').toLowerCase() === user.fullName.toLowerCase();
+                          return (
+                            <div
+                              key={row.id}
+                              className={`py-3 px-2 flex items-center justify-between gap-2 text-xs ${
+                                isMe ? 'bg-orange-500/10' : ''
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0 flex-1">
+                                <span className="w-6 h-6 rounded-lg font-mono font-bold flex items-center justify-center bg-zinc-200 dark:bg-zinc-900 text-zinc-500 flex-shrink-0">
+                                  {rankNum}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="font-bold truncate">{row.name}</span>
+                                    {isMe && (
+                                      <span className="flex-shrink-0 text-[9px] font-mono px-1.5 py-0.5 rounded bg-orange-600 text-white font-bold">
+                                        YOU
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="text-[11px] text-zinc-500 block truncate">{row.dept}</span>
+                                </div>
+                              </div>
+
+                              <div className="text-right font-mono flex-shrink-0">
+                                <span className="font-extrabold text-orange-600 block">{row.score}%</span>
+                                <span className="text-[11px] text-teal-600 dark:text-teal-400">
+                                  {formatSecs(row.timeSecs)}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
 
             <div className="flex gap-2.5">
               <button

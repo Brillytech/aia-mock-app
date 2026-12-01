@@ -298,7 +298,7 @@ export default function ResultView({
 
   const totalParticipants = Math.max(1, testStandings.length);
   const userRankIndex = testStandings.findIndex(
-    (s) => s.id === result.entryId || s.name.toLowerCase() === user.fullName.toLowerCase()
+    (s) => s.id === result.entryId || (s.name || '').toLowerCase() === user.fullName.toLowerCase()
   );
   const userRank = userRankIndex !== -1 ? userRankIndex + 1 : 1;
 
@@ -312,7 +312,7 @@ export default function ResultView({
 
   const filteredTestStandings = testStandings.filter(
     (s) =>
-      s.name.toLowerCase().includes(standingsSearch.toLowerCase()) ||
+      (s.name || '').toLowerCase().includes(standingsSearch.toLowerCase()) ||
       (s.dept || '').toLowerCase().includes(standingsSearch.toLowerCase())
   );
   const totalStandingPages = Math.max(1, Math.ceil(filteredTestStandings.length / STANDINGS_PER_PAGE));
@@ -360,6 +360,18 @@ export default function ResultView({
   };
 
   const topThreeInExam = testStandings.slice(0, 3);
+  const podiumSlots = [
+    { rank: 2, item: topThreeInExam[1] },
+    { rank: 1, item: topThreeInExam[0] },
+    { rank: 3, item: topThreeInExam[2] }
+  ].filter((s) => Boolean(s.item));
+
+  const podiumColsClass =
+    podiumSlots.length === 1
+      ? 'grid-cols-1 max-w-xs mx-auto'
+      : podiumSlots.length === 2
+      ? 'grid-cols-2'
+      : 'grid-cols-3';
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 sm:pt-10 pb-20 space-y-8 animate-view relative">
@@ -694,67 +706,60 @@ export default function ResultView({
       {/* TAB 1: LEADERBOARD */}
       {activeResultTab === 'standings' ? (
         <section className="space-y-6">
-          {standingsPage === 0 && !standingsSearch && topThreeInExam.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end pt-2">
-              {[
-                { rank: 2, item: topThreeInExam[1] },
-                { rank: 1, item: topThreeInExam[0] },
-                { rank: 3, item: topThreeInExam[2] }
-              ]
-                .filter((s) => Boolean(s.item))
-                .map(({ rank, item }) => {
-                  const isMe = item.name.toLowerCase() === user.fullName.toLowerCase();
-                  return (
+          {standingsPage === 0 && !standingsSearch && podiumSlots.length > 0 && (
+            <div className={`grid ${podiumColsClass} gap-2 sm:gap-4 items-end pt-2`}>
+              {podiumSlots.map(({ rank, item }) => {
+                const isMe = (item.name || '').toLowerCase() === user.fullName.toLowerCase();
+                return (
+                  <div
+                    key={item.id}
+                    className={`rounded-2xl sm:rounded-3xl p-2.5 sm:p-5 flex flex-col items-center justify-center text-center gap-1.5 sm:gap-2 min-w-0 max-w-full ${
+                      rank === 1
+                        ? 'bg-gradient-to-b from-amber-500/20 via-orange-500/10 to-transparent border-2 border-amber-500/60 py-4 sm:py-7 shadow-lg'
+                        : rank === 2
+                        ? 'bg-zinc-100/80 dark:bg-zinc-900/90 border border-zinc-300 dark:border-zinc-700 py-3 sm:py-5'
+                        : 'bg-orange-950/10 dark:bg-orange-950/30 border border-orange-500/30 py-3 sm:py-5'
+                    }`}
+                  >
                     <div
-                      key={item.id}
-                      className={`rounded-3xl p-5 flex sm:flex-col items-center justify-between sm:justify-center text-left sm:text-center gap-3 ${
+                      className={`flex items-center justify-center rounded-xl sm:rounded-2xl flex-shrink-0 ${
                         rank === 1
-                          ? 'bg-gradient-to-b from-amber-500/20 via-orange-500/10 to-transparent border-2 border-amber-500/60 sm:py-7 order-1 sm:order-2 shadow-lg'
+                          ? 'w-11 h-11 sm:w-14 sm:h-14 bg-gradient-to-br from-amber-400 to-orange-600 text-white shadow-md'
                           : rank === 2
-                          ? 'bg-zinc-100/80 dark:bg-zinc-900/90 border border-zinc-300 dark:border-zinc-700 order-2 sm:order-1'
-                          : 'bg-orange-950/10 dark:bg-orange-950/30 border border-orange-500/30 order-3'
+                          ? 'w-9 h-9 sm:w-11 sm:h-11 bg-zinc-300 dark:bg-zinc-700 text-zinc-900 dark:text-white'
+                          : 'w-9 h-9 sm:w-10 sm:h-10 bg-amber-800 text-amber-100'
                       }`}
                     >
-                      <div className="flex sm:flex-col items-center gap-3 sm:gap-2 min-w-0">
-                        <div
-                          className={`flex items-center justify-center rounded-2xl flex-shrink-0 ${
-                            rank === 1
-                              ? 'w-14 h-14 bg-gradient-to-br from-amber-400 to-orange-600 text-white shadow-md'
-                              : rank === 2
-                              ? 'w-11 h-11 bg-zinc-300 dark:bg-zinc-700 text-zinc-900 dark:text-white'
-                              : 'w-10 h-10 bg-amber-800 text-amber-100'
-                          }`}
-                        >
-                          {rank === 1 ? (
-                            <Trophy className="w-7 h-7" />
-                          ) : rank === 2 ? (
-                            <Medal className="w-5 h-5" />
-                          ) : (
-                            <Award className="w-5 h-5" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <span className="font-mono text-[10px] uppercase font-extrabold text-orange-600 dark:text-amber-400 block">
-                            #{rank} Place
-                          </span>
-                          <h4 className="font-extrabold text-sm sm:text-base truncate">
-                            {item.name} {isMe && <span className="text-orange-600">(You)</span>}
-                          </h4>
-                          <span className="text-xs text-zinc-500 block truncate">{item.dept}</span>
-                        </div>
-                      </div>
-
-                      <div className="text-right sm:text-center font-mono flex-shrink-0">
-                        <span className="text-xl font-extrabold text-orange-600 dark:text-amber-400 block">
-                          {item.score}%
-                        </span>
-                        <span className="text-xs text-teal-600 dark:text-teal-400">
-                          ⚡ {formatDuration(item.timeSecs)}
-                        </span>
-                      </div>
+                      {rank === 1 ? (
+                        <Trophy className="w-5 h-5 sm:w-7 sm:h-7" />
+                      ) : rank === 2 ? (
+                        <Medal className="w-4 h-4 sm:w-5 sm:h-5" />
+                      ) : (
+                        <Award className="w-4 h-4 sm:w-5 sm:h-5" />
+                      )}
                     </div>
-                  );
-                })}
+
+                    <div className="min-w-0 w-full px-0.5">
+                      <span className="font-mono text-[9px] sm:text-[10px] uppercase font-extrabold text-orange-600 dark:text-amber-400 block">
+                        #{rank} Place
+                      </span>
+                      <h4 className="font-extrabold text-xs sm:text-base truncate">
+                        {item.name} {isMe && <span className="text-orange-600">(You)</span>}
+                      </h4>
+                      <span className="text-[10px] sm:text-xs text-zinc-500 block truncate">{item.dept}</span>
+                    </div>
+
+                    <div className="text-center font-mono flex-shrink-0">
+                      <span className="text-base sm:text-xl font-extrabold text-orange-600 dark:text-amber-400 block">
+                        {item.score}%
+                      </span>
+                      <span className="text-[10px] sm:text-xs text-teal-600 dark:text-teal-400 whitespace-nowrap">
+                        ⚡ {formatDuration(item.timeSecs)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -806,7 +811,7 @@ export default function ResultView({
           <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border-y border-zinc-200 dark:border-zinc-800">
             {paginatedTestStandings.map((row) => {
               const globalRank = testStandings.findIndex((item) => item.id === row.id) + 1;
-              const isMe = row.id === result.entryId || row.name.toLowerCase() === user.fullName.toLowerCase();
+              const isMe = row.id === result.entryId || (row.name || '').toLowerCase() === user.fullName.toLowerCase();
 
               return (
                 <div
@@ -935,29 +940,33 @@ export default function ResultView({
 
                 return (
                   <div key={q.id} className="py-6 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-zinc-900 dark:bg-zinc-800 text-white">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-zinc-900 dark:bg-zinc-800 text-white">
                           {questionLabel(q)}
                         </span>
-                        <span className="font-mono text-xs font-bold text-teal-600 dark:text-teal-400">
+                        <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/20">
                           {q.courseCode}
                         </span>
                         {isCorrect ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-bold text-teal-600 dark:text-teal-400">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-xs font-bold text-emerald-600 dark:text-emerald-400">
                             <CheckCircle2 className="w-3.5 h-3.5" /> Correct
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-xs font-bold text-red-500">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-500/10 text-xs font-bold text-red-500">
                             <XCircle className="w-3.5 h-3.5" />{' '}
                             {userSelected === undefined ? 'Unanswered' : 'Missed'}
                           </span>
                         )}
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-orange-600/15 via-amber-500/15 to-orange-600/10 border border-orange-500/35 text-orange-700 dark:text-orange-300 font-mono text-[10px] font-extrabold tracking-widest uppercase">
+                          <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+                          <span>AIA•ACADEMY</span>
+                        </span>
                       </div>
 
                       <button
                         onClick={() => onToggleBookmark(q)}
-                        className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${
+                        className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 flex-shrink-0 ${
                           isSaved ? 'bg-orange-600 text-white' : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-500'
                         }`}
                       >

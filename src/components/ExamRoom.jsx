@@ -159,7 +159,6 @@ export default function ExamRoom({
   const [showMobileMap, setShowMobileMap] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittedRef = useRef(false);
-  const [instantFeedbackEnabled, setInstantFeedbackEnabled] = useState(true);
 
   // Calculator
   const [showCalculator, setShowCalculator] = useState(false);
@@ -221,7 +220,7 @@ export default function ExamRoom({
         .filter(Boolean)
         .join(' · ')
         .slice(0, 48) || 'AIA ACADEMY';
-    const esc = label.replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
+    const esc = label.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const svg =
       `<svg xmlns='http://www.w3.org/2000/svg' width='420' height='260'>` +
       `<text x='210' y='130' text-anchor='middle' transform='rotate(-25 210 130)' ` +
@@ -255,7 +254,11 @@ export default function ExamRoom({
             endsAtRef.current = Date.now() + serverMsLeft;
           }
         } else if (['LOCKED', 'SUBMITTED', 'CANCELLED'].includes(res.status)) {
-          localStorage.removeItem(STORAGE_KEY);
+          try {
+            localStorage.removeItem(STORAGE_KEY);
+          } catch {
+            /* ignore */
+          }
           setClosedByServer(res.status);
         }
       } catch {
@@ -311,7 +314,11 @@ export default function ExamRoom({
       });
 
       const percentage = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
-      localStorage.removeItem(STORAGE_KEY);
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        /* ignore */
+      }
 
       onCompleteExam({
         sessionId: sessionConfig.sessionId,
@@ -367,19 +374,23 @@ export default function ExamRoom({
   // ---------- Save local progress ----------
   useEffect(() => {
     if (!running || submittedRef.current) return;
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        sessionId: sessionConfig.sessionId,
-        currentIndex,
-        answers,
-        flaggedReview,
-        timeLeft,
-        endsAt: endsAtRef.current,
-        cheatWarnings,
-        updatedAt: Date.now()
-      })
-    );
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          sessionId: sessionConfig.sessionId,
+          currentIndex,
+          answers,
+          flaggedReview,
+          timeLeft,
+          endsAt: endsAtRef.current,
+          cheatWarnings,
+          updatedAt: Date.now()
+        })
+      );
+    } catch {
+      /* ignore Safari storage errors */
+    }
   }, [running, currentIndex, answers, flaggedReview, timeLeft, cheatWarnings, sessionConfig.sessionId]);
 
   useEffect(() => {
@@ -520,17 +531,13 @@ export default function ExamRoom({
     };
   }, [running, isSpeedDrill, maxAllowedLeaves, sessionConfig.leaveAction, hasServerSession]);
 
-  // ---------- Answering ----------
+  // ---------- Answering (works like a normal exam across all modes) ----------
   const handleSelectOption = useCallback(
     (optionIndex) => {
       if (!currentQ || optionIndex >= currentQ.options.length) return;
-      setAnswers((prev) => {
-        // Speed Drill: an answer is locked once picked (keeps the leaderboard fair)
-        if (isSpeedDrill && prev[currentQ.id] !== undefined) return prev;
-        return { ...prev, [currentQ.id]: optionIndex };
-      });
+      setAnswers((prev) => ({ ...prev, [currentQ.id]: optionIndex }));
     },
-    [currentQ, isSpeedDrill]
+    [currentQ]
   );
 
   // ---------- Keyboard shortcuts ----------
@@ -589,7 +596,11 @@ export default function ExamRoom({
     );
 
   const exitExam = () => {
-    localStorage.removeItem(STORAGE_KEY);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
     onCancelExam();
   };
 
@@ -831,16 +842,13 @@ export default function ExamRoom({
 
                 {isSpeedDrill && (
                   <>
-                    <Rule icon={Zap} color="text-teal-500" title="Instant feedback:">
-                      You see the correct answer and explanation straight after you answer. You can switch this
-                      on or off at the top of the screen.
+                    <Rule icon={Zap} color="text-teal-500" title="Normal exam flow:">
+                      Answers and explanations are not shown while you are writing. You can move freely between
+                      questions and change your answers until you submit.
                     </Rule>
-                    <Rule icon={Zap} color="text-teal-500" title="Answers are locked:">
-                      Once you pick an option, you cannot change it.
-                    </Rule>
-                    <Rule icon={Zap} color="text-teal-500" title="Leaderboard:">
-                      You are ranked by highest score first, then by fastest finish. Only your first attempt on
-                      this sitting counts.
+                    <Rule icon={Zap} color="text-teal-500" title="Corrections & Leaderboard:">
+                      Full corrections and explanations appear immediately after you submit. Your first attempt is
+                      ranked by highest score first, then fastest finish.
                     </Rule>
                   </>
                 )}
@@ -910,7 +918,7 @@ export default function ExamRoom({
         <div className="pointer-events-none absolute w-96 h-96 rounded-full bg-orange-600/20 blur-3xl" />
         <span className="text-xs font-mono uppercase tracking-[0.25em] text-teal-400 mb-3 text-center">
           {sessionConfig.mode === 'PRACTICE'
-            ? 'Speed Drill • Instant Feedback Active'
+            ? 'Speed Drill • Rapid Timed Sprint'
             : sessionConfig.mode === 'BUNDLED'
             ? 'Combo Mock • Subject Tabs Active'
             : 'Official Timed Mock • Strict Exam Conditions'}
@@ -937,8 +945,6 @@ export default function ExamRoom({
   const isBookmarked = bookmarks.some((b) => b.id === currentQ.id);
   const isFlaggedForReview = flaggedReview.includes(currentQ.id);
   const selectedAnswerForCurrent = answers[currentQ.id];
-  const showSpeedDrillCorrection =
-    isSpeedDrill && instantFeedbackEnabled && selectedAnswerForCurrent !== undefined;
 
   const scopedEntries = safeQuestions
     .map((q, idx) => ({ q, idx }))
@@ -1039,18 +1045,10 @@ export default function ExamRoom({
                   {sessionConfig.mode}
                 </span>
                 {isSpeedDrill ? (
-                  <button
-                    type="button"
-                    onClick={() => setInstantFeedbackEnabled(!instantFeedbackEnabled)}
-                    className={`text-[10px] font-mono px-2 py-0.5 rounded border transition-colors ${
-                      instantFeedbackEnabled
-                        ? 'bg-teal-500/20 border-teal-500/40 text-teal-300'
-                        : 'bg-zinc-900 border-zinc-700 text-zinc-400'
-                    }`}
-                  >
-                    <Zap className="w-3 h-3 inline mr-1" />
-                    {instantFeedbackEnabled ? 'Instant Check: ON' : 'Instant Check: OFF'}
-                  </button>
+                  <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono text-teal-400">
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>Speed Sprint</span>
+                  </span>
                 ) : (
                   <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono text-teal-400">
                     <ShieldCheck className="w-3.5 h-3.5" />
@@ -1265,36 +1263,22 @@ export default function ExamRoom({
             <div className={`flex flex-col flex-shrink-0 ${fit.gap}`}>
               {currentQ.options.map((optionText, idx) => {
                 const isSelected = selectedAnswerForCurrent === idx;
-                const isCorrectOption = idx === currentQ.correctIndex;
                 const optionLabel = ['A', 'B', 'C', 'D', 'E'][idx];
-                const isLocked = isSpeedDrill && selectedAnswerForCurrent !== undefined;
 
-                let rowClass =
-                  'bg-white border-zinc-200 dark:bg-zinc-900 dark:border-zinc-800 hover:border-orange-400 text-zinc-800 dark:text-zinc-200';
-                let badgeClass = 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400';
+                const rowClass = isSelected
+                  ? 'bg-orange-50 border-orange-500 text-orange-900 dark:bg-orange-500/10 dark:text-orange-400'
+                  : 'bg-white border-zinc-200 dark:bg-zinc-900 dark:border-zinc-800 hover:border-orange-400 text-zinc-800 dark:text-zinc-200';
 
-                if (showSpeedDrillCorrection) {
-                  if (isCorrectOption) {
-                    rowClass = 'bg-teal-50 border-teal-500 text-teal-900 dark:bg-teal-500/10 dark:text-teal-300';
-                    badgeClass = 'bg-teal-600 text-white';
-                  } else if (isSelected) {
-                    rowClass = 'bg-red-50 border-red-500 text-red-900 dark:bg-red-500/10 dark:text-red-300';
-                    badgeClass = 'bg-red-600 text-white';
-                  }
-                } else if (isSelected) {
-                  rowClass =
-                    'bg-orange-50 border-orange-500 text-orange-900 dark:bg-orange-500/10 dark:text-orange-400';
-                  badgeClass = 'bg-orange-600 text-white';
-                }
+                const badgeClass = isSelected
+                  ? 'bg-orange-600 text-white'
+                  : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400';
 
                 return (
                   <button
                     key={idx}
                     type="button"
                     onClick={() => handleSelectOption(idx)}
-                    className={`w-full text-left rounded-xl border-2 transition-colors flex items-start gap-3 flex-shrink-0 ${fit.pad} ${rowClass} ${
-                      isLocked ? 'cursor-default' : ''
-                    }`}
+                    className={`w-full text-left rounded-xl border-2 transition-colors flex items-start gap-3 flex-shrink-0 ${fit.pad} ${rowClass}`}
                   >
                     <span
                       className={`w-6 h-6 rounded-lg font-mono text-xs font-bold flex items-center justify-center flex-shrink-0 ${badgeClass}`}
@@ -1302,25 +1286,10 @@ export default function ExamRoom({
                       {optionLabel}
                     </span>
                     <span className={`leading-snug flex-1 min-w-0 pt-0.5 ${fit.o}`}>{optionText}</span>
-                    {showSpeedDrillCorrection && isCorrectOption && (
-                      <CheckCircle2 className="w-5 h-5 text-teal-600 flex-shrink-0" />
-                    )}
-                    {showSpeedDrillCorrection && isSelected && !isCorrectOption && (
-                      <XCircle className="w-5 h-5 text-red-600 flex-shrink-0" />
-                    )}
                   </button>
                 );
               })}
             </div>
-
-            {showSpeedDrillCorrection && currentQ.explanation && (
-              <div className="p-2.5 rounded-xl bg-teal-50 dark:bg-teal-500/10 border border-teal-200 dark:border-teal-500/30 text-xs max-h-20 overflow-y-auto flex-shrink-0">
-                <strong className="text-teal-700 dark:text-teal-400 mr-1.5 uppercase tracking-wider text-[10px]">
-                  Rationale:
-                </strong>
-                <span className="text-teal-900 dark:text-teal-200">{currentQ.explanation}</span>
-              </div>
-            )}
           </div>
 
           {/* Desktop navigation */}
