@@ -1327,7 +1327,7 @@ export default function App() {
         setAccessCodes={setAccessCodes}
         questionBank={questionBank}
         setQuestionBank={setQuestionBank}
-        standings={visibleStandings}
+        standings={standings}
         setStandings={setStandings}
         announcements={announcements}
         setAnnouncements={setAnnouncements}
@@ -2592,7 +2592,7 @@ export default function App() {
         result={lastExamResult}
         user={user}
         sittings={sittingsForResult}
-        standings={standings}
+        standings={visibleStandings}
         bookmarks={bookmarks}
         onToggleBookmark={handleToggleBookmark}
         onRetryMistakes={(missedQs, oldTitle) =>
