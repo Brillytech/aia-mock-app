@@ -506,11 +506,8 @@ function getUniqueFirstAttempts(rows, isSingleSitting = false) {
 // ============================================================================
 // PODIUM FOR 1ST, 2ND, AND 3RD PLACE
 // ============================================================================
-function TopThreePodium({ topThree, formatSecs, currentUserName, compactProgress = 0 }) {
+function TopThreePodium({ topThree, formatSecs, currentUserName }) {
   if (!topThree || topThree.length === 0) return null;
-
-  const p = Math.max(0, Math.min(1, Number(compactProgress) || 0));
-  const isCompact = p >= 0.55;
 
   const slots = [
     { rank: 2, item: topThree[1], isCenter: false },
@@ -522,84 +519,42 @@ function TopThreePodium({ topThree, formatSecs, currentUserName, compactProgress
     slots.length === 1 ? 'grid-cols-1 max-w-xs mx-auto' : slots.length === 2 ? 'grid-cols-2' : 'grid-cols-3';
 
   return (
-    <div
-      className={`grid ${gridColsClass} items-end transition-all duration-150 ${
-        isCompact ? 'gap-1.5 sm:gap-2 pt-0.5 pb-1' : 'gap-2 sm:gap-3.5 pt-2 pb-1'
-      }`}
-    >
+    <div className={`grid ${gridColsClass} gap-2 sm:gap-3.5 items-end pt-1.5 pb-1`}>
       {slots.map(({ rank, item, isCenter }) => {
         const isMe =
           currentUserName && (item.name || '').toLowerCase() === currentUserName.toLowerCase();
 
-        const padY = isCenter
-          ? Math.round(18 - p * 11) // 18px -> 7px
-          : Math.round(13 - p * 7); // 13px -> 6px
-        const padX = Math.round(10 - p * 4); // 10px -> 6px
-        const iconSize = isCenter
-          ? Math.round(46 - p * 22) // 46px -> 24px
-          : Math.round(38 - p * 16); // 38px -> 22px
-
         const cardStyle =
           rank === 1
-            ? 'bg-gradient-to-b from-amber-500/20 via-orange-500/10 to-white/60 dark:to-zinc-900/60 border-2 border-amber-500/60 shadow-lg shadow-orange-500/10'
+            ? 'bg-gradient-to-b from-amber-500/20 via-orange-500/10 to-white/60 dark:to-zinc-900/60 border-2 border-amber-500/60 shadow-lg shadow-orange-500/10 py-3.5 sm:py-4'
             : rank === 2
-            ? 'bg-gradient-to-b from-zinc-300/25 via-zinc-200/10 to-white/60 dark:from-zinc-700/30 dark:to-zinc-900/60 border border-zinc-300 dark:border-zinc-700'
-            : 'bg-gradient-to-b from-orange-700/20 via-orange-800/5 to-white/60 dark:to-zinc-900/60 border border-orange-500/30';
+            ? 'bg-gradient-to-b from-zinc-300/25 via-zinc-200/10 to-white/60 dark:from-zinc-700/30 dark:to-zinc-900/60 border border-zinc-300 dark:border-zinc-700 py-2.5 sm:py-3.5'
+            : 'bg-gradient-to-b from-orange-700/20 via-orange-800/5 to-white/60 dark:to-zinc-900/60 border border-orange-500/30 py-2.5 sm:py-3.5';
 
-        const iconBg =
+        const iconWrap =
           rank === 1
-            ? 'bg-gradient-to-br from-amber-400 to-orange-600 text-white shadow-md shadow-orange-500/30'
+            ? 'w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white shadow-md shadow-orange-500/30'
             : rank === 2
-            ? 'bg-gradient-to-br from-zinc-200 to-zinc-400 dark:from-zinc-600 dark:to-zinc-800 text-zinc-900 dark:text-white'
-            : 'bg-gradient-to-br from-amber-700 to-orange-900 text-amber-100';
+            ? 'w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-gradient-to-br from-zinc-200 to-zinc-400 dark:from-zinc-600 dark:to-zinc-800 text-zinc-900 dark:text-white'
+            : 'w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-gradient-to-br from-amber-700 to-orange-900 text-amber-100';
 
         return (
           <div
             key={item.id}
-            style={{
-              paddingTop: `${padY}px`,
-              paddingBottom: `${padY}px`,
-              paddingLeft: `${padX}px`,
-              paddingRight: `${padX}px`
-            }}
-            className={`relative overflow-hidden flex flex-col items-center justify-center text-center min-w-0 max-w-full transition-all duration-150 ${
-              isCompact ? 'rounded-2xl gap-1' : 'rounded-2xl sm:rounded-3xl gap-1.5 sm:gap-2'
-            } ${cardStyle}`}
+            className={`relative overflow-hidden rounded-2xl sm:rounded-3xl px-2 sm:px-3 flex flex-col items-center justify-center text-center gap-1.5 min-w-0 max-w-full ${cardStyle}`}
           >
             <div className="relative flex-shrink-0">
-              <div
-                style={{ width: `${iconSize}px`, height: `${iconSize}px` }}
-                className={`flex items-center justify-center transition-all duration-150 ${
-                  isCompact ? 'rounded-lg' : 'rounded-xl sm:rounded-2xl'
-                } ${iconBg}`}
-              >
+              <div className={`flex items-center justify-center ${iconWrap}`}>
                 {rank === 1 ? (
-                  <Trophy
-                    style={{
-                      width: `${Math.round(iconSize * 0.52)}px`,
-                      height: `${Math.round(iconSize * 0.52)}px`
-                    }}
-                  />
+                  <Trophy className="w-5 h-5 sm:w-6 sm:h-6" />
                 ) : rank === 2 ? (
-                  <Medal
-                    style={{
-                      width: `${Math.round(iconSize * 0.52)}px`,
-                      height: `${Math.round(iconSize * 0.52)}px`
-                    }}
-                  />
+                  <Medal className="w-4 h-4 sm:w-5 sm:h-5" />
                 ) : (
-                  <Award
-                    style={{
-                      width: `${Math.round(iconSize * 0.52)}px`,
-                      height: `${Math.round(iconSize * 0.52)}px`
-                    }}
-                  />
+                  <Award className="w-4 h-4 sm:w-5 sm:h-5" />
                 )}
               </div>
               <span
-                className={`absolute -top-1.5 -right-2 px-1.5 py-0.5 rounded-full font-mono font-extrabold leading-none ${
-                  isCompact ? 'text-[8px]' : 'text-[9px] sm:text-[10px]'
-                } ${
+                className={`absolute -top-1.5 -right-2 px-1.5 py-0.5 rounded-full font-mono text-[9px] sm:text-[10px] font-extrabold leading-none ${
                   rank === 1
                     ? 'bg-black text-amber-400 border border-amber-400'
                     : rank === 2
@@ -615,60 +570,273 @@ function TopThreePodium({ topThree, formatSecs, currentUserName, compactProgress
               <div className="flex items-center justify-center gap-1 min-w-0">
                 <h4
                   className={`font-extrabold truncate max-w-full leading-tight ${
-                    isCompact
-                      ? 'text-[10px] sm:text-xs'
-                      : isCenter
-                      ? 'text-xs sm:text-sm'
-                      : 'text-[11px] sm:text-xs'
+                    isCenter ? 'text-xs sm:text-sm' : 'text-[11px] sm:text-xs'
                   }`}
                   title={item.name}
                 >
                   {item.name}
                 </h4>
-                {isMe && !isCompact && (
+                {isMe && (
                   <span className="flex-shrink-0 text-[8px] font-mono px-1 py-0.5 rounded bg-orange-600 text-white font-bold">
                     YOU
                   </span>
                 )}
               </div>
-              {p < 0.35 && (
-                <p
-                  style={{ opacity: Math.max(0, 1 - p * 3) }}
-                  className="text-[10px] sm:text-[11px] text-zinc-500 truncate max-w-full mt-0.5"
-                  title={item.dept}
-                >
-                  {item.dept}
-                </p>
-              )}
+              <p className="text-[10px] sm:text-[11px] text-zinc-500 truncate max-w-full mt-0.5" title={item.dept}>
+                {item.dept}
+              </p>
             </div>
 
-            <div
-              className={`font-mono flex items-center justify-center flex-wrap ${
-                isCompact ? 'gap-x-1.5 flex-row' : 'flex-col'
-              }`}
-            >
+            <div className="font-mono flex flex-col items-center justify-center">
               <span
                 className={`font-extrabold leading-tight ${
-                  isCompact
-                    ? 'text-xs text-orange-600 dark:text-amber-400'
-                    : rank === 1
-                    ? 'text-base sm:text-xl text-orange-600 dark:text-amber-400'
+                  rank === 1
+                    ? 'text-base sm:text-lg text-orange-600 dark:text-amber-400'
                     : 'text-sm sm:text-base text-orange-600 dark:text-orange-400'
                 }`}
               >
                 {item.score}%
               </span>
-              <span
-                className={`text-teal-600 dark:text-teal-400 font-semibold whitespace-nowrap ${
-                  isCompact ? 'text-[9px]' : 'text-[10px] sm:text-[11px]'
-                }`}
-              >
+              <span className="text-[10px] sm:text-[11px] text-teal-600 dark:text-teal-400 font-semibold whitespace-nowrap">
                 ⚡ {formatSecs(item.timeSecs)}
               </span>
             </div>
           </div>
         );
       })}
+    </div>
+  );
+}
+
+// ============================================================================
+// SMOOTH GPU-DRIVEN SHRINKING PODIUM + SCROLLABLE LIST FOR LEADERBOARD MODAL
+// Uses a constant scroll spacer + passive scroll listener + rAF DOM updates
+// so React NEVER re-renders on scroll and scrollHeight NEVER shifts mid-scroll.
+// ============================================================================
+function ScrollableLeaderboardBody({ rows, formatSecs, currentUserName }) {
+  const scrollRef = useRef(null);
+  const headerRef = useRef(null);
+  const fullLayerRef = useRef(null);
+  const compactLayerRef = useRef(null);
+
+  const EXPANDED_H = 192;
+  const COLLAPSED_H = 66;
+  const COLLAPSE_DIST = EXPANDED_H - COLLAPSED_H;
+
+  const topThree = rows.slice(0, 3);
+  const restRows = rows.slice(3);
+  const hasRest = restRows.length > 0;
+
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || !hasRest) return;
+
+    scroller.scrollTop = 0;
+
+    let rafId = null;
+    const applyScrollVisuals = () => {
+      rafId = null;
+      const st = Math.max(0, scroller.scrollTop);
+      const p = Math.min(1, st / COLLAPSE_DIST);
+
+      if (headerRef.current) {
+        headerRef.current.style.height = `${EXPANDED_H - p * COLLAPSE_DIST}px`;
+        headerRef.current.style.boxShadow =
+          p > 0.15 ? `0 8px 20px -12px rgba(0, 0, 0, ${(p * 0.25).toFixed(3)})` : 'none';
+      }
+
+      if (fullLayerRef.current) {
+        const scale = 1 - p * 0.24;
+        const shiftY = -p * 10;
+        const opacity = p <= 0.45 ? 1 : Math.max(0, 1 - (p - 0.45) / 0.35);
+        fullLayerRef.current.style.transform = `translate3d(0, ${shiftY.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+        fullLayerRef.current.style.opacity = opacity.toFixed(3);
+      }
+
+      if (compactLayerRef.current) {
+        const t = p <= 0.52 ? 0 : Math.min(1, (p - 0.52) / 0.36);
+        const shiftY = (1 - t) * 8;
+        compactLayerRef.current.style.transform = `translate3d(0, ${shiftY.toFixed(2)}px, 0)`;
+        compactLayerRef.current.style.opacity = t.toFixed(3);
+      }
+    };
+
+    const onScroll = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(applyScrollVisuals);
+      }
+    };
+
+    applyScrollVisuals();
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener('scroll', onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [hasRest, rows.length, COLLAPSE_DIST, EXPANDED_H]);
+
+  if (rows.length === 0) {
+    return (
+      <div className="py-12 text-center space-y-1 border-y border-zinc-200 dark:border-zinc-800">
+        <p className="font-bold text-sm">No attempts recorded yet</p>
+        <p className="text-xs text-zinc-500">Be the first student to set the #1 record on this exam!</p>
+      </div>
+    );
+  }
+
+  if (!hasRest) {
+    return (
+      <div className="py-2 border-y border-zinc-200 dark:border-zinc-800">
+        <TopThreePodium
+          topThree={topThree}
+          formatSecs={formatSecs}
+          currentUserName={currentUserName}
+        />
+      </div>
+    );
+  }
+
+  const compactSlots = [
+    { rank: 2, item: topThree[1] },
+    { rank: 1, item: topThree[0] },
+    { rank: 3, item: topThree[2] }
+  ].filter((s) => Boolean(s.item));
+
+  const compactCols =
+    compactSlots.length === 1 ? 'grid-cols-1' : compactSlots.length === 2 ? 'grid-cols-2' : 'grid-cols-3';
+
+  return (
+    <div className="relative flex-1 min-h-0 border-y border-zinc-200 dark:border-zinc-800 overflow-hidden">
+      {/* GPU-driven overlay podium: pointer-events-none lets thumb-swipes scroll smoothly anywhere */}
+      <div
+        ref={headerRef}
+        style={{
+          height: `${EXPANDED_H}px`,
+          contain: 'layout style paint'
+        }}
+        className="absolute top-0 left-0 right-0 z-20 pointer-events-none overflow-hidden bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-b border-zinc-200/70 dark:border-zinc-800/70"
+      >
+        {/* Full 3-column podium layer */}
+        <div
+          ref={fullLayerRef}
+          style={{
+            transformOrigin: 'top center',
+            willChange: 'transform, opacity'
+          }}
+          className="px-0.5 pt-1"
+        >
+          <TopThreePodium
+            topThree={topThree}
+            formatSecs={formatSecs}
+            currentUserName={currentUserName}
+          />
+        </div>
+
+        {/* Compact pinned Top-3 bar layer (locks cleanly at extreme top at 66px) */}
+        <div
+          ref={compactLayerRef}
+          style={{
+            height: `${COLLAPSED_H}px`,
+            opacity: 0,
+            willChange: 'transform, opacity'
+          }}
+          className="absolute inset-x-0 top-0 flex items-center px-0.5"
+        >
+          <div className={`grid ${compactCols} gap-1.5 w-full`}>
+            {compactSlots.map(({ rank, item }) => {
+              const cardBg =
+                rank === 1
+                  ? 'bg-gradient-to-r from-amber-500/20 to-orange-500/15 border border-amber-500/60'
+                  : rank === 2
+                  ? 'bg-zinc-100/90 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700'
+                  : 'bg-orange-950/10 dark:bg-orange-950/30 border border-orange-500/30';
+
+              const badgeBg =
+                rank === 1
+                  ? 'bg-amber-500 text-black'
+                  : rank === 2
+                  ? 'bg-zinc-700 text-white'
+                  : 'bg-orange-900 text-orange-200';
+
+              return (
+                <div
+                  key={item.id}
+                  className={`rounded-xl px-2 py-1.5 min-w-0 flex flex-col justify-center ${cardBg}`}
+                >
+                  <div className="flex items-center gap-1 min-w-0">
+                    <span
+                      className={`px-1 py-0.5 rounded font-mono text-[8px] font-extrabold leading-none flex-shrink-0 ${badgeBg}`}
+                    >
+                      #{rank}
+                    </span>
+                    <span className="font-extrabold text-[10px] sm:text-xs truncate leading-tight">
+                      {item.name}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-1 mt-0.5 font-mono leading-tight">
+                    <span className="text-[11px] sm:text-xs font-extrabold text-orange-600 dark:text-amber-400">
+                      {item.score}%
+                    </span>
+                    <span className="text-[9px] sm:text-[10px] text-teal-600 dark:text-teal-400 font-semibold truncate">
+                      ⚡{formatSecs(item.timeSecs)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Native momentum scroll container with CONSTANT paddingTop so scroll never bounces or hangs */}
+      <div
+        ref={scrollRef}
+        style={{
+          paddingTop: `${EXPANDED_H}px`,
+          WebkitOverflowScrolling: 'touch'
+        }}
+        className="h-full overflow-y-auto overscroll-contain"
+      >
+        <div className="divide-y divide-zinc-200 dark:divide-zinc-800 pb-6">
+          {restRows.map((row, i) => {
+            const rankNum = i + 4;
+            const isMe =
+              currentUserName && (row.name || '').toLowerCase() === currentUserName.toLowerCase();
+            return (
+              <div
+                key={row.id}
+                className={`py-3 px-2 flex items-center justify-between gap-2 text-xs ${
+                  isMe ? 'bg-orange-500/10' : ''
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <span className="w-6 h-6 rounded-lg font-mono font-bold flex items-center justify-center bg-zinc-200 dark:bg-zinc-900 text-zinc-500 flex-shrink-0">
+                    {rankNum}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-bold truncate">{row.name}</span>
+                      {isMe && (
+                        <span className="flex-shrink-0 text-[9px] font-mono px-1.5 py-0.5 rounded bg-orange-600 text-white font-bold">
+                          YOU
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-zinc-500 block truncate">{row.dept}</span>
+                  </div>
+                </div>
+
+                <div className="text-right font-mono flex-shrink-0">
+                  <span className="font-extrabold text-orange-600 block">{row.score}%</span>
+                  <span className="text-[11px] text-teal-600 dark:text-teal-400">
+                    {formatSecs(row.timeSecs)}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }
@@ -722,7 +890,6 @@ export default function App() {
   const STANDINGS_PER_PAGE = 8;
 
   const [leaderboardModalConfig, setLeaderboardModalConfig] = useState(null);
-  const [modalScrollProgress, setModalScrollProgress] = useState(0);
   const [userStreak, setUserStreak] = useState({ count: 1, best: 1, lastDate: getLocalDateKey() });
 
   const [mockDirectorySearch, setMockDirectorySearch] = useState('');
@@ -1377,7 +1544,6 @@ export default function App() {
 
   const handleOpenLeaderboardBadge = (e, config) => {
     e.stopPropagation();
-    setModalScrollProgress(0);
     setLeaderboardModalConfig(config);
   };
 
@@ -4248,7 +4414,7 @@ export default function App() {
       {/* PER-EXAM / PER-CATEGORY LEADERBOARD MODAL */}
       {leaderboardModalConfig && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="app-surface rounded-3xl max-w-xl w-full p-6 space-y-4 max-h-[88vh] flex flex-col overflow-hidden">
+          <div className="app-surface rounded-3xl max-w-xl w-full p-4 sm:p-6 space-y-3.5 h-[84dvh] sm:h-auto sm:max-h-[88vh] flex flex-col overflow-hidden">
             <div className="flex items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-4">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-orange-600/15 text-orange-600 flex items-center justify-center flex-shrink-0">
@@ -4289,72 +4455,11 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              <div
-                onScroll={(e) => {
-                  const progress = Math.min(1, e.currentTarget.scrollTop / 100);
-                  setModalScrollProgress(progress);
-                }}
-                className="flex-1 min-h-0 overflow-y-auto border-y border-zinc-200 dark:border-zinc-800"
-              >
-                {modalLeaderboardRows.length === 0 ? (
-                  <div className="py-12 text-center space-y-1">
-                    <p className="font-bold text-sm">No attempts recorded yet</p>
-                    <p className="text-xs text-zinc-500">Be the first student to set the #1 record on this exam!</p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="sticky top-0 z-20 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md pb-2 border-b border-zinc-200/70 dark:border-zinc-800/70">
-                      <TopThreePodium
-                        topThree={modalLeaderboardRows.slice(0, 3)}
-                        formatSecs={formatSecs}
-                        currentUserName={user?.fullName}
-                        compactProgress={modalScrollProgress}
-                      />
-                    </div>
-
-                    {modalLeaderboardRows.length > 3 && (
-                      <div className="divide-y divide-zinc-200 dark:divide-zinc-800 pb-4">
-                        {modalLeaderboardRows.slice(3).map((row, i) => {
-                          const rankNum = i + 4;
-                          const isMe = (row.name || '').toLowerCase() === user.fullName.toLowerCase();
-                          return (
-                            <div
-                              key={row.id}
-                              className={`py-3 px-2 flex items-center justify-between gap-2 text-xs ${
-                                isMe ? 'bg-orange-500/10' : ''
-                              }`}
-                            >
-                              <div className="flex items-center gap-3 min-w-0 flex-1">
-                                <span className="w-6 h-6 rounded-lg font-mono font-bold flex items-center justify-center bg-zinc-200 dark:bg-zinc-900 text-zinc-500 flex-shrink-0">
-                                  {rankNum}
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5 min-w-0">
-                                    <span className="font-bold truncate">{row.name}</span>
-                                    {isMe && (
-                                      <span className="flex-shrink-0 text-[9px] font-mono px-1.5 py-0.5 rounded bg-orange-600 text-white font-bold">
-                                        YOU
-                                      </span>
-                                    )}
-                                  </div>
-                                  <span className="text-[11px] text-zinc-500 block truncate">{row.dept}</span>
-                                </div>
-                              </div>
-
-                              <div className="text-right font-mono flex-shrink-0">
-                                <span className="font-extrabold text-orange-600 block">{row.score}%</span>
-                                <span className="text-[11px] text-teal-600 dark:text-teal-400">
-                                  {formatSecs(row.timeSecs)}
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
+              <ScrollableLeaderboardBody
+                rows={modalLeaderboardRows}
+                formatSecs={formatSecs}
+                currentUserName={user?.fullName}
+              />
             )}
 
             <div className="flex gap-2.5">
