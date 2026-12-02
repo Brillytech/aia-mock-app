@@ -619,7 +619,7 @@ function ScrollableLeaderboardBody({ rows, formatSecs, currentUserName }) {
   const fullLayerRef = useRef(null);
   const compactLayerRef = useRef(null);
 
-  const EXPANDED_H = 192;
+  const EXPANDED_H = 200;
   const COLLAPSED_H = 66;
   const COLLAPSE_DIST = EXPANDED_H - COLLAPSED_H;
 
@@ -706,7 +706,7 @@ function ScrollableLeaderboardBody({ rows, formatSecs, currentUserName }) {
     compactSlots.length === 1 ? 'grid-cols-1' : compactSlots.length === 2 ? 'grid-cols-2' : 'grid-cols-3';
 
   return (
-    <div className="relative flex-1 min-h-0 border-y border-zinc-200 dark:border-zinc-800 overflow-hidden">
+    <div className="relative flex-1 min-h-0 flex flex-col border-y border-zinc-200 dark:border-zinc-800 overflow-hidden">
       {/* GPU-driven overlay podium: pointer-events-none lets thumb-swipes scroll smoothly anywhere */}
       <div
         ref={headerRef}
@@ -795,7 +795,7 @@ function ScrollableLeaderboardBody({ rows, formatSecs, currentUserName }) {
           paddingTop: `${EXPANDED_H}px`,
           WebkitOverflowScrolling: 'touch'
         }}
-        className="h-full overflow-y-auto overscroll-contain"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1"
       >
         <div className="divide-y divide-zinc-200 dark:divide-zinc-800 pb-6">
           {restRows.map((row, i) => {
@@ -4414,7 +4414,13 @@ export default function App() {
       {/* PER-EXAM / PER-CATEGORY LEADERBOARD MODAL */}
       {leaderboardModalConfig && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="app-surface rounded-3xl max-w-xl w-full p-4 sm:p-6 space-y-3.5 h-[84dvh] sm:h-auto sm:max-h-[88vh] flex flex-col overflow-hidden">
+          <div
+            className={`app-surface rounded-3xl max-w-xl w-full p-4 sm:p-6 space-y-3.5 flex flex-col overflow-hidden ${
+              !isModalLeaderboardHeld && modalLeaderboardRows.length > 3
+                ? 'h-[84dvh] sm:h-[82vh] sm:max-h-[700px]'
+                : 'max-h-[88vh]'
+            }`}
+          >
             <div className="flex items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-4">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-orange-600/15 text-orange-600 flex items-center justify-center flex-shrink-0">
