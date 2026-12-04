@@ -363,7 +363,7 @@ export default function LiveSittingsPanel({
           onClick={onRefresh}
           disabled={loading}
           aria-label="Refresh"
-          className="flex-shrink-0 h-10 px-3 sm:px-4 rounded-xl bg-white border border-zinc-200 hover:bg-zinc-50 disabled:opacity-60 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+          className="flex-shrink-0 h-10 px-3 sm:px-4 rounded-xl bg-white dark:bg-[#0a0a0c] border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900 disabled:opacity-60 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
         >
           <RefreshCw className={'w-4 h-4 ' + (loading ? 'animate-spin' : '')} />
           <span className="hidden sm:inline">{loading ? 'Refreshing...' : 'Refresh'}</span>
@@ -396,10 +396,10 @@ export default function LiveSittingsPanel({
               onClick={() => setTab(t.id)}
               className={
                 'rounded-2xl border-2 px-3 py-2.5 sm:py-3 text-left transition-colors ' +
-                (on ? t.on : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300')
+                (on ? t.on : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0a0a0c] text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700')
               }
             >
-              <span className={'block text-xl sm:text-2xl font-bold font-mono leading-none ' + (on ? t.num : 'text-zinc-900')}>
+              <span className={'block text-xl sm:text-2xl font-bold font-mono leading-none ' + (on ? t.num : 'text-zinc-900 dark:text-zinc-100')}>
                 {t.count}
               </span>
               <span className="block text-[11px] sm:text-xs font-semibold mt-1 truncate">{t.label}</span>
@@ -417,13 +417,13 @@ export default function LiveSittingsPanel({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search name or email..."
-            className="w-full h-11 pl-9 pr-3 rounded-xl bg-white border border-zinc-200 text-sm focus:outline-none focus:border-orange-500"
+            className="w-full h-11 pl-9 pr-3 rounded-xl bg-white dark:bg-[#0a0a0c] border border-zinc-200 dark:border-zinc-800 dark:text-zinc-100 text-sm focus:outline-none focus:border-orange-500"
           />
         </div>
         <select
           value={exam}
           onChange={(e) => setExam(e.target.value)}
-          className="h-11 px-3 rounded-xl bg-white border border-zinc-200 text-xs font-semibold min-w-0 sm:max-w-[13rem]"
+          className="h-11 px-3 rounded-xl bg-white dark:bg-[#0a0a0c] border border-zinc-200 dark:border-zinc-800 dark:text-zinc-100 text-xs font-semibold min-w-0 sm:max-w-[13rem]"
           aria-label="Filter by exam"
         >
           <option value="ALL">All exams</option>
@@ -436,7 +436,7 @@ export default function LiveSittingsPanel({
         <select
           value={sort}
           onChange={(e) => setSort(e.target.value)}
-          className="h-11 px-3 rounded-xl bg-white border border-zinc-200 text-xs font-semibold min-w-0"
+          className="h-11 px-3 rounded-xl bg-white dark:bg-[#0a0a0c] border border-zinc-200 dark:border-zinc-800 dark:text-zinc-100 text-xs font-semibold min-w-0"
           aria-label="Sort"
         >
           <option value="recent">Newest first</option>
@@ -447,14 +447,14 @@ export default function LiveSittingsPanel({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-zinc-200/80 py-14 px-4 text-center">
+        <div className="bg-white dark:bg-[#0a0a0c] rounded-2xl border border-zinc-200/80 dark:border-zinc-800 py-14 px-4 text-center">
           <Inbox className="w-8 h-8 text-zinc-300 mx-auto mb-2" />
           <p className="text-xs text-zinc-400">{emptyText}</p>
         </div>
       ) : (
-        <div className="bg-white rounded-2xl border border-zinc-200/80 shadow-sm overflow-hidden">
+        <div className="bg-white dark:bg-[#0a0a0c] rounded-2xl border border-zinc-200/80 dark:border-zinc-800 shadow-sm overflow-hidden">
           {/* PHONE: compact rows, tap to open */}
-          <ul className="md:hidden divide-y divide-zinc-100">
+          <ul className="md:hidden divide-y divide-zinc-100 dark:divide-zinc-800">
             {rows.map((s) => {
               const open = openId === s.id;
               const pct = pctOf(s);
@@ -476,7 +476,7 @@ export default function LiveSittingsPanel({
                       {initials(s.student_name)}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-bold text-zinc-900 truncate">{s.student_name}</span>
+                      <span className="block text-sm font-bold text-zinc-900 dark:text-zinc-100 truncate">{s.student_name}</span>
                       <span className="block text-[11px] text-zinc-500 truncate">{s.sitting_title}</span>
                       <span className="mt-1.5 flex items-center gap-2">
                         <span className="flex-1 h-1.5 rounded-full bg-zinc-100 overflow-hidden">
@@ -517,31 +517,31 @@ export default function LiveSittingsPanel({
                       <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-[11px] font-mono">
                         <div>
                           <span className="block text-zinc-400">{timeLabel}</span>
-                          <span className="block text-sm font-bold text-zinc-800">{timeText(s)}</span>
+                          <span className="block text-sm font-bold text-zinc-800 dark:text-zinc-200">{timeText(s)}</span>
                         </div>
                         <div>
                           <span className="block text-zinc-400">Screen leaves</span>
-                          <span className="block text-sm font-bold text-zinc-800">{Number(s.cheat_warnings) || 0}</span>
+                          <span className="block text-sm font-bold text-zinc-800 dark:text-zinc-200">{Number(s.cheat_warnings) || 0}</span>
                         </div>
                         <div>
                           <span className="block text-zinc-400">Re-admitted</span>
-                          <span className="block text-sm font-bold text-zinc-800">{Number(s.readmit_count) || 0}x</span>
+                          <span className="block text-sm font-bold text-zinc-800 dark:text-zinc-200">{Number(s.readmit_count) || 0}x</span>
                         </div>
                         <div>
                           <span className="block text-zinc-400">
                             {s.status === 'SUBMITTED' ? 'Submitted' : isLocked ? 'Locked at' : 'Last seen'}
                           </span>
-                          <span className="block text-zinc-800">{fmtWhen(whenOf(s))}</span>
+                          <span className="block text-zinc-800 dark:text-zinc-200">{fmtWhen(whenOf(s))}</span>
                         </div>
                         {s.department && (
                           <div className="col-span-2">
                             <span className="block text-zinc-400">Department</span>
-                            <span className="block text-zinc-800">{s.department}</span>
+                            <span className="block text-zinc-800 dark:text-zinc-200">{s.department}</span>
                           </div>
                         )}
                       </div>
                       {s.admin_note && (
-                        <p className="text-[11px] text-zinc-600 bg-white border border-zinc-200 rounded-xl px-3 py-2">
+                        <p className="text-[11px] text-zinc-600 bg-white dark:bg-[#0a0a0c] border border-zinc-200 dark:border-zinc-800 dark:text-zinc-100 rounded-xl px-3 py-2">
                           Note: {s.admin_note}
                         </p>
                       )}
@@ -555,7 +555,7 @@ export default function LiveSittingsPanel({
 
           {/* LAPTOP: one tidy table */}
           <div className="hidden md:block">
-            <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1.2fr)_76px_56px_minmax(0,1.3fr)_auto] gap-3 px-4 py-2.5 bg-zinc-50 border-b border-zinc-200/80 text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-bold">
+            <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1.2fr)_76px_56px_minmax(0,1.3fr)_auto] gap-3 px-4 py-2.5 bg-zinc-50 dark:bg-[#111114] border-b border-zinc-200/80 dark:border-zinc-800 text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-bold">
               <div>Student</div>
               <div>Exam</div>
               <div>Progress</div>
@@ -564,7 +564,7 @@ export default function LiveSittingsPanel({
               <div>Status</div>
               <div className="text-right">{tab === 'finished' ? '' : 'Actions'}</div>
             </div>
-            <div className="divide-y divide-zinc-100">
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {rows.map((s) => {
                 const pct = pctOf(s);
                 const over = isTimeOver(s);
@@ -583,7 +583,7 @@ export default function LiveSittingsPanel({
                         {initials(s.student_name)}
                       </span>
                       <div className="min-w-0">
-                        <span className="block font-bold text-zinc-900 truncate">{s.student_name}</span>
+                        <span className="block font-bold text-zinc-900 dark:text-zinc-100 truncate">{s.student_name}</span>
                         <span className="block text-[11px] text-zinc-500 truncate" title={s.email}>
                           {s.email}
                         </span>
@@ -591,7 +591,7 @@ export default function LiveSittingsPanel({
                     </div>
 
                     <div className="min-w-0">
-                      <span className="block font-semibold text-zinc-800 truncate" title={s.sitting_title}>
+                      <span className="block font-semibold text-zinc-800 dark:text-zinc-200 truncate" title={s.sitting_title}>
                         {s.sitting_title}
                       </span>
                       <span className="block text-[11px] text-zinc-400 truncate">
@@ -614,13 +614,13 @@ export default function LiveSittingsPanel({
                     <div
                       className={
                         'font-mono font-bold ' +
-                        (over ? 'text-amber-700' : s.status === 'ACTIVE' ? 'text-emerald-700' : 'text-zinc-800')
+                        (over ? 'text-amber-700' : s.status === 'ACTIVE' ? 'text-emerald-700' : 'text-zinc-800 dark:text-zinc-200')
                       }
                     >
                       {timeText(s)}
                     </div>
 
-                    <div className="font-mono font-bold text-zinc-800">
+                    <div className="font-mono font-bold text-zinc-800 dark:text-zinc-200">
                       {Number(s.cheat_warnings) || 0}
                       {Number(s.readmit_count) > 0 && (
                         <span className="ml-1 text-[10px] font-normal text-zinc-400" title="Times re-admitted">
@@ -642,7 +642,7 @@ export default function LiveSittingsPanel({
           </div>
 
           {/* Pagination */}
-          <div className="px-4 py-3 bg-zinc-50 border-t border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+          <div className="px-4 py-3 bg-zinc-50 dark:bg-[#111114] border-t border-zinc-100 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
             <div className="flex items-center justify-between sm:justify-start gap-3 text-zinc-500 font-mono">
               <span>
                 {showingFrom}-{showingTo} of {filtered.length}
@@ -652,7 +652,7 @@ export default function LiveSittingsPanel({
                 <select
                   value={pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value))}
-                  className="h-8 px-2 rounded-lg bg-white border border-zinc-200 font-semibold"
+                  className="h-8 px-2 rounded-lg bg-white dark:bg-[#0a0a0c] border border-zinc-200 dark:border-zinc-800 dark:text-zinc-100 font-semibold"
                 >
                   {PAGE_SIZES.map((n) => (
                     <option key={n} value={n}>
@@ -667,7 +667,7 @@ export default function LiveSittingsPanel({
                 type="button"
                 disabled={safePage === 0}
                 onClick={() => setPage(safePage - 1)}
-                className="h-9 px-3 rounded-lg bg-white border border-zinc-200 font-semibold flex items-center gap-1 disabled:opacity-40"
+                className="h-9 px-3 rounded-lg bg-white dark:bg-[#0a0a0c] border border-zinc-200 dark:border-zinc-800 dark:text-zinc-100 font-semibold flex items-center gap-1 disabled:opacity-40"
               >
                 <ChevronLeft className="w-4 h-4" />
                 <span>Prev</span>
@@ -679,7 +679,7 @@ export default function LiveSittingsPanel({
                 type="button"
                 disabled={safePage >= pageCount - 1}
                 onClick={() => setPage(safePage + 1)}
-                className="h-9 px-3 rounded-lg bg-white border border-zinc-200 font-semibold flex items-center gap-1 disabled:opacity-40"
+                className="h-9 px-3 rounded-lg bg-white dark:bg-[#0a0a0c] border border-zinc-200 dark:border-zinc-800 dark:text-zinc-100 font-semibold flex items-center gap-1 disabled:opacity-40"
               >
                 <span>Next</span>
                 <ChevronRight className="w-4 h-4" />

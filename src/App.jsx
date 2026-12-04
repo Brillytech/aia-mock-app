@@ -11,6 +11,13 @@ import SearchableSelect from './components/SearchableSelect';
 import ExamRoom from './components/ExamRoom';
 import ResultView from './components/ResultView';
 import AdminConsole from './components/AdminConsole';
+import PwaInstallPrompt from './components/PwaInstallPrompt';
+import {
+  isJambScoring,
+  getJambMaxForSitting,
+  getCutOffScore,
+  formatStandingScore
+} from './lib/scoring';
 import {
   Sun,
   Moon,
@@ -506,7 +513,7 @@ function getUniqueFirstAttempts(rows, isSingleSitting = false) {
 // ============================================================================
 // PODIUM FOR 1ST, 2ND, AND 3RD PLACE
 // ============================================================================
-function TopThreePodium({ topThree, formatSecs, currentUserName }) {
+function TopThreePodium({ topThree, formatSecs, currentUserName, sitting = null }) {
   if (!topThree || topThree.length === 0) return null;
 
   const slots = [
@@ -595,7 +602,7 @@ function TopThreePodium({ topThree, formatSecs, currentUserName }) {
                     : 'text-sm sm:text-base text-orange-600 dark:text-orange-400'
                 }`}
               >
-                {item.score}%
+                {formatStandingScore(item, sitting).primary}
               </span>
               <span className="text-[10px] sm:text-[11px] text-teal-600 dark:text-teal-400 font-semibold whitespace-nowrap">
                 ⚡ {formatSecs(item.timeSecs)}
@@ -613,7 +620,7 @@ function TopThreePodium({ topThree, formatSecs, currentUserName }) {
 // Uses a constant scroll spacer + passive scroll listener + rAF DOM updates
 // so React NEVER re-renders on scroll and scrollHeight NEVER shifts mid-scroll.
 // ============================================================================
-function ScrollableLeaderboardBody({ rows, formatSecs, currentUserName }) {
+function ScrollableLeaderboardBody({ rows, formatSecs, currentUserName, sitting = null }) {
   const scrollRef = useRef(null);
   const headerRef = useRef(null);
   const fullLayerRef = useRef(null);
@@ -691,6 +698,7 @@ function ScrollableLeaderboardBody({ rows, formatSecs, currentUserName }) {
           topThree={topThree}
           formatSecs={formatSecs}
           currentUserName={currentUserName}
+          sitting={sitting}
         />
       </div>
     );
@@ -729,6 +737,7 @@ function ScrollableLeaderboardBody({ rows, formatSecs, currentUserName }) {
             topThree={topThree}
             formatSecs={formatSecs}
             currentUserName={currentUserName}
+            sitting={sitting}
           />
         </div>
 
@@ -775,7 +784,7 @@ function ScrollableLeaderboardBody({ rows, formatSecs, currentUserName }) {
                   </div>
                   <div className="flex items-center justify-between gap-1 mt-0.5 font-mono leading-tight">
                     <span className="text-[11px] sm:text-xs font-extrabold text-orange-600 dark:text-amber-400">
-                      {item.score}%
+                      {formatStandingScore(item, sitting).primary}
                     </span>
                     <span className="text-[9px] sm:text-[10px] text-teal-600 dark:text-teal-400 font-semibold truncate">
                       ⚡{formatSecs(item.timeSecs)}
@@ -827,7 +836,9 @@ function ScrollableLeaderboardBody({ rows, formatSecs, currentUserName }) {
                 </div>
 
                 <div className="text-right font-mono flex-shrink-0">
-                  <span className="font-extrabold text-orange-600 block">{row.score}%</span>
+                  <span className="font-extrabold text-orange-600 block">
+                    {formatStandingScore(row, sitting).primary}
+                  </span>
                   <span className="text-[11px] text-teal-600 dark:text-teal-400">
                     {formatSecs(row.timeSecs)}
                   </span>
@@ -867,6 +878,7 @@ export default function App() {
 
   // Custom combo builder (student picks 2+ exams to take together)
   const [comboPickIds, setComboPickIds] = useState([]);
+  const [comboScoringMode, setComboScoringMode] = useState('STANDARD');
   const [pendingCombo, setPendingCombo] = useState(null);
 
   // Server-backed open (ACTIVE or LOCKED) sessions for re-admit
@@ -930,6 +942,7 @@ export default function App() {
   const [showCodeGateModal, setShowCodeGateModal] = useState(false);
   const [enteredCode, setEnteredCode] = useState('');
   const [codeGateError, setCodeGateError] = useState('');
+  const [unavailableExamModal, setUnavailableExamModal] = useState(null);
 
   const [annSlide, setAnnSlide] = useState(0);
   const [selectedAnnouncementModal, setSelectedAnnouncementModal] = useState(null);
@@ -1107,7 +1120,17 @@ export default function App() {
           supabase.from('sittings').select('*').order('created_at', { ascending: false }),
           supabase.from('access_codes').select('*').order('created_at', { ascending: false }),
           supabase.from('questions').select('*').order('created_at', { ascending: false }),
-          supabase.from('exam_results').select('id, user_id, email, student_name, institution, department, sitting_id, mode, title, total_questions, correct_count, percentage, time_spent_seconds, created_at').order('created_at', { ascending: true }),
+          (async () => {
+            const full = await supabase
+              .from('exam_results')
+              .select('id, user_id, email, student_name, institution, department, sitting_id, mode, title, total_questions, correct_count, percentage, time_spent_seconds, scoring_mode, scaled_score, max_score, subject_scores_json, created_at')
+              .order('created_at', { ascending: true });
+            if (!full.error) return full;
+            return supabase
+              .from('exam_results')
+              .select('id, user_id, email, student_name, institution, department, sitting_id, mode, title, total_questions, correct_count, percentage, time_spent_seconds, created_at')
+              .order('created_at', { ascending: true });
+          })(),
           supabase.from('announcements').select('*').order('created_at', { ascending: false }).limit(5),
           supabase.from('platform_settings').select('*').eq('id', 1).maybeSingle()
         ]);
@@ -1142,6 +1165,7 @@ export default function App() {
               shuffleQuestions: s.shuffle_questions !== false,
               allowedCourses: s.allowed_courses || [],
               comboSittingIds: s.combo_sitting_ids || [],
+              scoringMode: s.scoring_mode || 'STANDARD',
               status: s.status,
               resultsReleased: s.results_released !== false,
               releaseMode: s.release_mode || (s.results_released === false ? 'HELD' : 'INSTANT'),
@@ -1200,6 +1224,10 @@ export default function App() {
             correctCount: r.correct_count || 0,
             timeSecs: r.time_spent_seconds,
             mode: r.mode,
+            scoringMode: r.scoring_mode || 'STANDARD',
+            scaledScore: r.scaled_score ?? null,
+            maxScore: r.max_score ?? null,
+            subjectScores: r.subject_scores_json || null,
             answers: r.answers_json || {},
             questions: r.questions_json || [],
             createdAt: r.created_at
@@ -1322,6 +1350,10 @@ export default function App() {
           standingMatch.correctCount ||
           Math.round((standingMatch.score / 100) * (standingMatch.totalQuestions || finalQs.length)),
         percentage: standingMatch.score,
+        scoringMode: standingMatch.scoringMode || sitObj?.scoringMode || 'STANDARD',
+        scaledScore: standingMatch.scaledScore ?? null,
+        maxScore: standingMatch.maxScore ?? null,
+        subjectScores: standingMatch.subjectScores || null,
         timeSpentSeconds: standingMatch.timeSecs,
         answers: ansMap,
         questions: finalQs,
@@ -1406,7 +1438,9 @@ export default function App() {
           // Leave user on dashboard where the Locked / Resume banner is shown
         } else if (existingResult) {
           setLastExamResult(existingResult);
-        } else {
+        } else if (targetExam.status === 'PAUSED' || targetExam.status === 'CLOSED') {
+          setUnavailableExamModal(targetExam);
+        } else if (targetExam.status === 'OPEN') {
           setEnteredCode('');
           setCodeGateError('');
           const gate = getSittingGateDetails(targetExam);
@@ -1828,7 +1862,7 @@ export default function App() {
       .join(' · ');
   };
 
-  const buildComboSitting = (ids) => {
+  const buildComboSitting = (ids, scoringModeChoice = comboScoringMode) => {
     const picked = ids
       .map((id) => sittings.find((s) => String(s.id) === String(id)))
       .filter(Boolean);
@@ -1873,6 +1907,7 @@ export default function App() {
       title: `Combo: ${comboSubjects.map((c) => c.label).join(' + ')}`,
       mode: 'BUNDLED',
       allowedModes: ['BUNDLED'],
+      scoringMode: scoringModeChoice === 'JAMB' ? 'JAMB' : 'STANDARD',
       targetCourse: 'All Courses',
       priceNaira: totalPrice,
       retakePriceNaira: 0,
@@ -1924,7 +1959,7 @@ export default function App() {
 
   const getSittingDurationSeconds = (sit) => Math.max(1, Math.round(Number(sit.durationMins || 15) * 60));
 
-  const liveStudentSittings = sittings.filter((s) => s.status === 'OPEN');
+  const liveStudentSittings = sittings.filter((s) => ['OPEN', 'PAUSED', 'CLOSED'].includes(s.status));
   const examsInSelectedCategory = liveStudentSittings.filter((s) => {
     const inCat = sittingMatchesCategory(s, selectedMode);
     const matchesQuery =
@@ -1937,7 +1972,9 @@ export default function App() {
   const activeSittingForMode =
     pendingCombo ||
     liveStudentSittings.find((s) => s.id === selectedSittingId) ||
+    examsInSelectedCategory.find((s) => s.status === 'OPEN') ||
     examsInSelectedCategory[0] ||
+    liveStudentSittings.find((s) => s.status === 'OPEN') ||
     liveStudentSittings[0] ||
     INITIAL_SITTINGS[0];
 
@@ -1945,7 +1982,7 @@ export default function App() {
   const activeSittingSavedResult = getSavedResultForSitting(activeSittingForMode?.id);
   const activeSittingOpenSession = getOpenSessionForSitting(activeSittingForMode?.id);
 
-  const comboCandidates = liveStudentSittings.filter((s) => s.mode !== 'BUNDLED' && s.mode !== 'PRACTICE');
+  const comboCandidates = liveStudentSittings.filter((s) => s.status === 'OPEN' && s.mode !== 'BUNDLED' && s.mode !== 'PRACTICE');
   const comboPreview = comboPickIds.length >= 2 ? buildComboSitting(comboPickIds) : null;
   const comboPreviewGate = comboPreview ? getSittingGateDetails(comboPreview) : null;
   const comboPreviewOpenSession = comboPreview ? getOpenSessionForSitting(comboPreview.id) : null;
@@ -1983,6 +2020,7 @@ export default function App() {
       leaveAction: cfg.leaveAction || 'SUBMIT',
       releaseMode: cfg.releaseMode || 'INSTANT',
       releaseAt: cfg.releaseAt || null,
+      scoringMode: cfg.scoringMode || 'STANDARD',
       mode: sess.mode || 'OFFICIAL',
       title: sess.title || sess.sitting_title,
       durationSeconds: Number(sess.duration_seconds || 900),
@@ -2034,6 +2072,18 @@ export default function App() {
     (examPage + 1) * EXAMS_PER_PAGE
   );
 
+  const findUnavailableSitting = (sit) => {
+    if (!sit) return null;
+    if (sit.status !== 'OPEN') return sit;
+    if (Array.isArray(sit.comboSittingIds) && sit.comboSittingIds.length > 0) {
+      for (const innerId of sit.comboSittingIds) {
+        const inner = sittings.find((x) => String(x.id) === String(innerId));
+        if (inner && inner.status !== 'OPEN') return inner;
+      }
+    }
+    return null;
+  };
+
   const handleSelectSittingCard = (sit, launchImmediately = false) => {
     setPendingCombo(null);
     setSelectedMode(sit.mode);
@@ -2047,6 +2097,11 @@ export default function App() {
         } else {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
+        return;
+      }
+      const blockedSit = findUnavailableSitting(sit);
+      if (blockedSit) {
+        setUnavailableExamModal(blockedSit);
         return;
       }
       setTimeout(() => {
@@ -2063,8 +2118,9 @@ export default function App() {
   };
 
   const handleInitiateAssessment = () => {
-    if (activeSittingForMode.status !== 'OPEN') {
-      alert(`This exam (${activeSittingForMode.title}) is currently ${activeSittingForMode.status}.`);
+    const blockedSit = findUnavailableSitting(activeSittingForMode);
+    if (blockedSit) {
+      setUnavailableExamModal(blockedSit);
       return;
     }
     const open = getOpenSessionForSitting(activeSittingForMode.id);
@@ -2178,7 +2234,8 @@ export default function App() {
         leaveAction: targetSitting.leaveAction || 'SUBMIT',
         releaseMode:
           targetSitting.releaseMode || (targetSitting.resultsReleased === false ? 'HELD' : 'INSTANT'),
-        releaseAt: targetSitting.releaseAt || null
+        releaseAt: targetSitting.releaseAt || null,
+        scoringMode: targetSitting.scoringMode || 'STANDARD'
       };
 
       let rpcData = null;
@@ -2243,6 +2300,7 @@ export default function App() {
       releaseMode:
         targetSitting.releaseMode || (targetSitting.resultsReleased === false ? 'HELD' : 'INSTANT'),
       releaseAt: targetSitting.releaseAt || null,
+      scoringMode: targetSitting.scoringMode || 'STANDARD',
       mode: targetSitting.mode,
       showInstantFeedback: false,
       title: customTitle || targetSitting.title,
@@ -2264,6 +2322,8 @@ export default function App() {
     const finishedReleaseMode =
       activeExamSession?.releaseMode || activeSittingForMode.releaseMode || 'INSTANT';
     const finishedReleaseAt = activeExamSession?.releaseAt || null;
+    const finishedScoringMode =
+      resultData.scoringMode || activeExamSession?.scoringMode || activeSittingForMode.scoringMode || 'STANDARD';
 
     setActiveExamSession(null);
     setOpenSessions((prev) => prev.filter((s) => s.id !== finishedSessionId));
@@ -2294,6 +2354,10 @@ export default function App() {
       passMark: finishedPassMark,
       releaseMode: finishedReleaseMode,
       releaseAt: finishedReleaseAt,
+      scoringMode: finishedScoringMode,
+      scaledScore: resultData.scaledScore ?? null,
+      maxScore: resultData.maxScore ?? null,
+      subjectScores: resultData.subjectScores || null,
       isFirstAttempt,
       attemptNumber: nextAttemptNumber
     };
@@ -2324,6 +2388,10 @@ export default function App() {
         correctCount: resultData.correctCount,
         timeSecs: resultData.timeSpentSeconds,
         mode: resultData.mode,
+        scoringMode: finishedScoringMode,
+        scaledScore: resultData.scaledScore ?? null,
+        maxScore: resultData.maxScore ?? null,
+        subjectScores: resultData.subjectScores || null,
         answers: resultData.answers,
         questions: resultData.questions,
         createdAt: new Date().toISOString()
@@ -2336,7 +2404,7 @@ export default function App() {
       setStandings(updatedStandings);
 
       if (isSupabaseConfigured && supabase) {
-        await supabase.from('exam_results').insert({
+        const baseInsert = {
           user_id: user.id.startsWith('usr_') ? null : user.id,
           email: user.email,
           student_name: user.fullName,
@@ -2351,7 +2419,18 @@ export default function App() {
           time_spent_seconds: resultData.timeSpentSeconds,
           answers_json: resultData.answers || {},
           questions_json: resultData.questions || []
+        };
+        const { error: jambInsErr } = await supabase.from('exam_results').insert({
+          ...baseInsert,
+          scoring_mode: finishedScoringMode,
+          scaled_score: resultData.scaledScore ?? null,
+          max_score: resultData.maxScore ?? null,
+          subject_scores_json: resultData.subjectScores || null
         });
+        if (jambInsErr) {
+          // Graceful fallback if supabase_jamb_upgrade.sql has not been run yet
+          await supabase.from('exam_results').insert(baseInsert);
+        }
       }
     }
 
@@ -2484,6 +2563,7 @@ export default function App() {
             id: lastExamResult.sittingId,
             title: lastExamResult.sittingTitle,
             mode: 'BUNDLED',
+            scoringMode: lastExamResult.scoringMode || 'STANDARD',
             passMark: lastExamResult.passMark || 50,
             releaseMode: lastExamResult.releaseMode || 'INSTANT',
             releaseAt: lastExamResult.releaseAt || null,
@@ -2983,6 +3063,8 @@ export default function App() {
                 </div>
               )}
 
+              <PwaInstallPrompt hidden={Boolean(activeExamSession)} />
+
               {/* COMPACT HERO BANNER */}
               <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl px-5 py-4 sm:px-7 sm:py-5 text-white shadow-lg border border-orange-500/30 bg-zinc-900">
                 <img
@@ -3211,7 +3293,20 @@ export default function App() {
                                 <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-teal-500/10 text-teal-600 dark:text-teal-400 font-bold truncate max-w-[180px]">
                                   {sit.targetCourse || 'All Courses'}
                                 </span>
-                                {openForThisSit ? (
+                                {isJambScoring(sit) && (
+                                  <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 font-bold">
+                                    JAMB /{getJambMaxForSitting(sit)}
+                                  </span>
+                                )}
+                                {sit.status === 'PAUSED' ? (
+                                  <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 font-bold">
+                                    PAUSED • Not Yet Available
+                                  </span>
+                                ) : sit.status === 'CLOSED' ? (
+                                  <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 font-bold">
+                                    CLOSED
+                                  </span>
+                                ) : openForThisSit ? (
                                   <span
                                     className={`font-mono text-[10px] uppercase px-2 py-0.5 rounded font-bold ${
                                       openForThisSit.status === 'LOCKED'
@@ -3378,6 +3473,36 @@ export default function App() {
                       </div>
                     )}
 
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-2xl bg-zinc-100/80 dark:bg-zinc-900/90 border border-zinc-200/80 dark:border-zinc-800">
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold block">Scoring Format</span>
+                        <span className="text-[11px] text-zinc-500 block">
+                          {comboScoringMode === 'JAMB'
+                            ? `JAMB style: each subject scales to 100 (total /${Math.max(2, comboPickIds.length || 4) * 100})`
+                            : 'Standard percentage across all questions (%)'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 p-0.5 rounded-xl bg-zinc-200/80 dark:bg-zinc-950 text-[11px] font-bold flex-shrink-0">
+                        {[
+                          ['STANDARD', 'Standard (%)'],
+                          ['JAMB', `JAMB (/${Math.max(2, comboPickIds.length || 4) * 100})`]
+                        ].map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setComboScoringMode(id)}
+                            className={`px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap ${
+                              comboScoringMode === id
+                                ? 'bg-orange-600 text-white shadow-sm'
+                                : 'text-zinc-600 dark:text-zinc-400'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-zinc-200 dark:border-zinc-800">
                       <div className="min-w-0 text-xs">
                         {comboPreview ? (
@@ -3444,8 +3569,13 @@ export default function App() {
               <div className="relative overflow-hidden p-4 sm:px-6 rounded-3xl bg-zinc-950/95 dark:bg-zinc-900/90 backdrop-blur-xl border border-zinc-800 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
                 <div className="relative z-10 min-w-0 flex-1">
                   <span className="text-[11px] font-mono uppercase tracking-wider text-teal-400 block truncate">
-                    {activeSittingForMode.mode} •{' '}
-                    {activeSittingOpenSession
+                    {activeSittingForMode.mode}
+                    {isJambScoring(activeSittingForMode) ? ` • JAMB /${getJambMaxForSitting(activeSittingForMode)}` : ''} •{' '}
+                    {activeSittingForMode.status === 'PAUSED'
+                      ? 'Paused by Organiser • Not Yet Available'
+                      : activeSittingForMode.status === 'CLOSED'
+                      ? 'Sitting Closed • No Longer Accepting Attempts'
+                      : activeSittingOpenSession
                       ? activeSittingOpenSession.status === 'LOCKED'
                         ? 'Exam Locked • Ask Organiser to Re-admit Above'
                         : 'Re-admitted • Ready to Resume (No Code Needed)'
@@ -3513,6 +3643,17 @@ export default function App() {
                         <span>Exam Locked</span>
                       </button>
                     )
+                  ) : activeSittingForMode.status === 'PAUSED' || activeSittingForMode.status === 'CLOSED' ? (
+                    <button
+                      type="button"
+                      onClick={handleInitiateAssessment}
+                      className="flex-1 sm:flex-initial px-5 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-300 border border-amber-500/30 font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>
+                        {activeSittingForMode.status === 'PAUSED' ? 'Not Yet Available' : 'Exam Closed'}
+                      </span>
+                    </button>
                   ) : (
                     <button
                       onClick={handleInitiateAssessment}
@@ -3748,7 +3889,12 @@ export default function App() {
                         <p className="text-xs text-zinc-500 font-mono">
                           {isCurrentlyHeld
                             ? `Submitted • Finish Time: ${formatSecs(res.timeSpentSeconds)}`
-                            : `Score: ${res.percentage}% (${res.correctCount}/${res.totalQuestions}) • Time: ${formatSecs(res.timeSpentSeconds)}`}
+                            : (() => {
+                                const fmt = formatStandingScore(res, liveSitting);
+                                return fmt.isJamb
+                                  ? `JAMB Score: ${fmt.primary} (${res.percentage}%) • Time: ${formatSecs(res.timeSpentSeconds)}`
+                                  : `Score: ${res.percentage}% (${res.correctCount}/${res.totalQuestions}) • Time: ${formatSecs(res.timeSpentSeconds)}`;
+                              })()}
                         </p>
                       </div>
 
@@ -3931,12 +4077,22 @@ export default function App() {
                       </div>
 
                       <div className="space-y-2.5 pt-3 border-t border-zinc-200/70 dark:border-zinc-800">
-                        <div className="flex items-center justify-between text-xs font-mono">
-                          <span className="text-zinc-500">
-                            {formatMins(sit.durationMins)} • Pass: {sit.passMark || 50}%
+                        <div className="flex items-center justify-between text-xs font-mono gap-2">
+                          <span className="text-zinc-500 truncate">
+                            {formatMins(sit.durationMins)} •{' '}
+                            {isJambScoring(sit)
+                              ? `JAMB /${getJambMaxForSitting(sit)} • Cut-off: ${getCutOffScore(
+                                  sit.passMark || 50,
+                                  getJambMaxForSitting(sit)
+                                )}`
+                              : `Pass: ${sit.passMark || 50}%`}
                           </span>
-                          <span className="font-extrabold text-orange-600 dark:text-orange-400">
-                            {openForThisSit
+                          <span className="font-extrabold text-orange-600 dark:text-orange-400 flex-shrink-0">
+                            {sit.status === 'PAUSED'
+                              ? 'PAUSED'
+                              : sit.status === 'CLOSED'
+                              ? 'CLOSED'
+                              : openForThisSit
                               ? openForThisSit.status === 'LOCKED'
                                 ? 'LOCKED'
                                 : 'RESUME'
@@ -3987,6 +4143,15 @@ export default function App() {
                                   <span>Locked</span>
                                 </>
                               )}
+                            </button>
+                          ) : sit.status === 'PAUSED' || sit.status === 'CLOSED' ? (
+                            <button
+                              type="button"
+                              onClick={() => setUnavailableExamModal(sit)}
+                              className="flex-1 py-2.5 rounded-xl bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-amber-300 font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5"
+                            >
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>{sit.status === 'PAUSED' ? 'Not Yet Available' : 'Closed'}</span>
                             </button>
                           ) : (
                             <button
@@ -4465,6 +4630,7 @@ export default function App() {
                 rows={modalLeaderboardRows}
                 formatSecs={formatSecs}
                 currentUserName={user?.fullName}
+                sitting={modalTargetSitting}
               />
             )}
 
@@ -4489,6 +4655,81 @@ export default function App() {
                   Attempt This Exam Now
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PAUSED / CLOSED EXAM NOTICE MODAL */}
+      {unavailableExamModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="app-surface rounded-3xl max-w-md w-full p-6 sm:p-7 space-y-5 overflow-hidden">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center flex-shrink-0">
+                  <Clock className="w-6 h-6" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-amber-600 dark:text-amber-400 font-bold block">
+                    {unavailableExamModal.status === 'CLOSED'
+                      ? 'Sitting Closed'
+                      : 'Paused • Not Yet Available'}
+                  </span>
+                  <h3 className="font-extrabold text-base truncate">{unavailableExamModal.title}</h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUnavailableExamModal(null)}
+                className="p-1.5 rounded-xl text-zinc-400 hover:text-zinc-900 dark:hover:text-white flex-shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 space-y-1.5 text-xs">
+              <p className="font-bold text-zinc-900 dark:text-white">
+                {unavailableExamModal.status === 'CLOSED'
+                  ? 'This exam sitting is no longer accepting attempts.'
+                  : 'This exam is not yet available to start.'}
+              </p>
+              <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                {unavailableExamModal.status === 'CLOSED'
+                  ? 'The organiser has closed this sitting. If you already completed it, open "My Results" to view your script.'
+                  : 'The organiser has temporarily paused this exam. Please check back shortly once it is opened.'}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between text-xs font-mono px-1 text-zinc-500">
+              <span>{unavailableExamModal.targetCourse || 'All Courses'}</span>
+              <span>{formatMins(unavailableExamModal.durationMins)}</span>
+            </div>
+
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={(e) => handleCopyShareableExamLink(e, unavailableExamModal)}
+                className="flex-1 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                {copiedExamLinkId === unavailableExamModal.id ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                    <span className="text-emerald-500">Link Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>Copy Exam Link</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setUnavailableExamModal(null)}
+                className="flex-1 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold"
+              >
+                Got It
+              </button>
             </div>
           </div>
         </div>

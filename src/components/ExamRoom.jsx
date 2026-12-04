@@ -24,6 +24,7 @@ import {
   Info,
   Lock
 } from 'lucide-react';
+import { calculateExamScore, isJambScoring, getCutOffScore } from '../lib/scoring';
 
 const STORAGE_KEY = 'aia_active_exam_state';
 
@@ -306,14 +307,16 @@ export default function ExamRoom({
         Math.max(1, sessionConfig.durationSeconds - remaining)
       );
 
-      let correctCount = 0;
       const missedQuestions = [];
       safeQuestions.forEach((q) => {
-        if (answers[q.id] === q.correctIndex) correctCount += 1;
-        else missedQuestions.push(q);
+        if (answers[q.id] !== q.correctIndex) missedQuestions.push(q);
       });
 
-      const percentage = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+      const scoreSummary = calculateExamScore(
+        safeQuestions,
+        answers,
+        sessionConfig.scoringMode || 'STANDARD'
+      );
       try {
         localStorage.removeItem(STORAGE_KEY);
       } catch {
@@ -326,9 +329,13 @@ export default function ExamRoom({
         sittingTitle: sessionConfig.sittingTitle,
         mode: sessionConfig.mode,
         title: sessionConfig.title,
-        totalQuestions,
-        correctCount,
-        percentage,
+        totalQuestions: scoreSummary.totalQuestions,
+        correctCount: scoreSummary.correctCount,
+        percentage: scoreSummary.percentage,
+        scoringMode: scoreSummary.scoringMode,
+        scaledScore: scoreSummary.scaledScore,
+        maxScore: scoreSummary.maxScore,
+        subjectScores: scoreSummary.subjectScores,
         timeSpentSeconds: timeSpent,
         answers,
         questions: safeQuestions,
@@ -746,9 +753,13 @@ export default function ExamRoom({
 
   // ---------- 1. INSTRUCTIONS (scrolls properly on every screen) ----------
   if (showInstructions) {
+    const isJambMode = isJambScoring(sessionConfig) && distinctSubjects.length > 0;
+    const jambMaxScore = distinctSubjects.length * 100;
     const passMarkText =
       sessionConfig.passMark !== undefined && sessionConfig.passMark !== null && sessionConfig.passMark !== ''
-        ? `${sessionConfig.passMark}%`
+        ? isJambMode
+          ? `${getCutOffScore(sessionConfig.passMark, jambMaxScore)}/${jambMaxScore}`
+          : `${sessionConfig.passMark}%`
         : '—';
 
     return (
@@ -780,15 +791,22 @@ export default function ExamRoom({
                   <span className="text-base font-bold text-white">{totalQuestions}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-mono text-zinc-500 block">Pass Mark</span>
+                  <span className="text-[10px] uppercase font-mono text-zinc-500 block">
+                    {isJambMode ? 'Cut-Off Mark' : 'Pass Mark'}
+                  </span>
                   <span className="text-base font-bold text-orange-400">{passMarkText}</span>
+                  {isJambMode && sessionConfig.passMark && (
+                    <span className="text-[10px] font-mono text-zinc-500 block">{sessionConfig.passMark}%</span>
+                  )}
                 </div>
                 <div>
                   <span className="text-[10px] uppercase font-mono text-zinc-500 block">Mode</span>
                   <span className="text-base font-bold text-white block truncate">
                     {MODE_LABELS[sessionConfig.mode] || sessionConfig.mode}
                   </span>
-                  <span className="text-[10px] font-mono text-zinc-500">{sessionConfig.mode}</span>
+                  <span className="text-[10px] font-mono text-zinc-500">
+                    {isJambMode ? `JAMB /${jambMaxScore}` : sessionConfig.mode}
+                  </span>
                 </div>
               </div>
 
@@ -863,6 +881,13 @@ export default function ExamRoom({
                     <Rule icon={Layers} color="text-orange-500" title="One timer:">
                       All subjects share the same clock. The question map shows the subject you are on.
                     </Rule>
+                    {isJambMode && (
+                      <Rule icon={Layers} color="text-teal-400" title={`JAMB Scaled Scoring (/${jambMaxScore}):`}>
+                        Each subject is scaled to <strong className="text-white">100 marks</strong> regardless of how
+                        many questions it contains, giving a combined aggregate out of{' '}
+                        <strong className="text-white">{jambMaxScore}</strong>.
+                      </Rule>
+                    )}
                   </>
                 )}
 

@@ -21,6 +21,7 @@ import {
   Sparkles,
   Layers
 } from 'lucide-react';
+import { calculateExamScore, isJambScoring, getCutOffScore, formatStandingScore } from '../lib/scoring';
 
 export default function ResultView({
   result,
@@ -65,7 +66,13 @@ export default function ResultView({
         releaseTimestamp &&
         new Date(releaseTimestamp).getTime() > nowTick));
 
-  const didPass = result.percentage >= passMark;
+  const scoringMode =
+    isJambScoring(matchedSitting) || isJambScoring(result) ? 'JAMB' : 'STANDARD';
+
+  const scoreSummary = useMemo(
+    () => calculateExamScore(resultQuestions, resultAnswers, scoringMode),
+    [resultQuestions, resultAnswers, scoringMode]
+  );
 
   // ---------- COMBO: per-subject numbers ----------
   const subjectCodes = useMemo(
@@ -74,22 +81,28 @@ export default function ResultView({
   );
   const isComboResult = result.mode === 'BUNDLED' && subjectCodes.length > 1;
 
-  const subjectStats = useMemo(
-    () =>
-      subjectCodes.map((code) => {
-        const qs = resultQuestions.filter((q) => q.courseCode === code);
-        const correct = qs.filter((q) => resultAnswers[q.id] === q.correctIndex).length;
-        const attempted = qs.filter((q) => resultAnswers[q.id] !== undefined).length;
-        return {
-          code,
-          total: qs.length,
-          correct,
-          attempted,
-          pct: qs.length ? Math.round((correct / qs.length) * 100) : 0
-        };
-      }),
-    [subjectCodes, resultQuestions, resultAnswers]
-  );
+  const subjectStats = useMemo(() => {
+    if (resultQuestions.length > 0) return scoreSummary.subjectScores;
+    if (Array.isArray(result.subjectScores) && result.subjectScores.length > 0) {
+      return result.subjectScores;
+    }
+    return [];
+  }, [resultQuestions.length, scoreSummary.subjectScores, result.subjectScores]);
+
+  const isJambResult =
+    scoringMode === 'JAMB' && (subjectStats.length > 0 || Number(result.maxScore) > 0);
+  const finalMaxScore = isJambResult
+    ? Number(result.maxScore) || scoreSummary.maxScore || Math.max(1, subjectStats.length) * 100
+    : null;
+  const finalScaledScore = isJambResult
+    ? result.scaledScore !== undefined && result.scaledScore !== null
+      ? Number(result.scaledScore)
+      : scoreSummary.scaledScore !== null
+      ? scoreSummary.scaledScore
+      : Math.round(((result.percentage || 0) / 100) * finalMaxScore)
+    : null;
+  const cutOffScore = isJambResult ? getCutOffScore(passMark, finalMaxScore) : null;
+  const didPass = result.percentage >= passMark;
 
   const bestSubject = isComboResult
     ? subjectStats.reduce((a, b) => (b.pct > a.pct ? b : a), subjectStats[0])
@@ -303,6 +316,14 @@ export default function ResultView({
   const userRank = userRankIndex !== -1 ? userRankIndex + 1 : 1;
 
   const avgScore = Math.round(testStandings.reduce((acc, s) => acc + s.score, 0) / totalParticipants);
+  const avgJambScore = isJambResult
+    ? Math.round(
+        testStandings.reduce((acc, s) => {
+          const fmt = formatStandingScore(s, matchedSitting || result);
+          return acc + (fmt.isJamb ? fmt.scaledScore : Math.round((s.score / 100) * finalMaxScore));
+        }, 0) / totalParticipants
+      )
+    : null;
   const fastestSecs =
     testStandings.length > 0 ? Math.min(...testStandings.map((s) => s.timeSecs)) : result.timeSpentSeconds;
   const percentile =
@@ -323,9 +344,14 @@ export default function ResultView({
 
   const handleShareBragCard = async () => {
     const subjectLine = isComboResult
-      ? `\n📊 ${subjectStats.map((s) => `${s.code} ${s.pct}%`).join(' • ')}`
+      ? `\n📊 ${subjectStats
+          .map((s) => (isJambResult ? `${s.code} ${s.scaled}/100` : `${s.code} ${s.pct}%`))
+          .join(' • ')}`
       : '';
-    const shareText = `🔥 AIA Academy Result — Ranked #${userRank} of ${totalParticipants}!\n👤 ${user.fullName} (${user.department})\n📚 ${result.title}\n🎯 Score: ${result.percentage}% (Test Avg: ${avgScore}%)${subjectLine}\n⚡ Time: ${formatDuration(result.timeSpentSeconds)}\n\nTake this exact mock here: ${shareableExamUrl}`;
+    const scoreLine = isJambResult
+      ? `🎯 Score: ${finalScaledScore}/${finalMaxScore} (${result.percentage}% • Test Avg: ${avgJambScore}/${finalMaxScore})`
+      : `🎯 Score: ${result.percentage}% (Test Avg: ${avgScore}%)`;
+    const shareText = `🔥 AIA Academy Result — Ranked #${userRank} of ${totalParticipants}!\n👤 ${user.fullName} (${user.department})\n📚 ${result.title}\n${scoreLine}${subjectLine}\n⚡ Time: ${formatDuration(result.timeSpentSeconds)}\n\nTake this exact mock here: ${shareableExamUrl}`;
 
     if (navigator.share) {
       try {
@@ -482,11 +508,22 @@ export default function ResultView({
                     : 'bg-red-500/15 text-red-500'
                 }`}
               >
-                {didPass ? `PASSED (Pass Mark: ${passMark}%)` : `BELOW PASS MARK (${passMark}%)`}
+                {isJambResult
+                  ? didPass
+                    ? `PASSED (Cut-Off: ${cutOffScore}/${finalMaxScore})`
+                    : `BELOW CUT-OFF (${cutOffScore}/${finalMaxScore})`
+                  : didPass
+                  ? `PASSED (Pass Mark: ${passMark}%)`
+                  : `BELOW PASS MARK (${passMark}%)`}
               </span>
               {isComboResult && (
                 <span className="text-[11px] font-mono px-2.5 py-1 rounded font-bold bg-orange-500/10 text-orange-600 dark:text-orange-400 inline-flex items-center gap-1">
                   <Layers className="w-3 h-3" /> {subjectCodes.length} SUBJECTS
+                </span>
+              )}
+              {isJambResult && (
+                <span className="text-[11px] font-mono px-2.5 py-1 rounded font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                  JAMB /{finalMaxScore}
                 </span>
               )}
             </div>
@@ -504,13 +541,21 @@ export default function ResultView({
           <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-zinc-200 dark:divide-zinc-800 border-y border-zinc-200 dark:border-zinc-800 py-5 gap-y-4">
             <div className="pr-3">
               <span className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold block">
-                {isComboResult ? 'Overall Score' : 'Your Score'}
+                {isJambResult ? 'JAMB Aggregate' : isComboResult ? 'Overall Score' : 'Your Score'}
               </span>
               <span className="font-mono text-2xl sm:text-3xl font-extrabold text-orange-600 mt-1 block">
-                {result.percentage}%
+                {isJambResult ? `${finalScaledScore}/${finalMaxScore}` : `${result.percentage}%`}
               </span>
               <span className="text-[11px] text-zinc-500">
-                Test Avg: <strong className="font-mono">{avgScore}%</strong>
+                {isJambResult ? (
+                  <>
+                    {result.percentage}% • Avg: <strong className="font-mono">{avgJambScore}/{finalMaxScore}</strong>
+                  </>
+                ) : (
+                  <>
+                    Test Avg: <strong className="font-mono">{avgScore}%</strong>
+                  </>
+                )}
               </span>
             </div>
 
@@ -564,8 +609,15 @@ export default function ResultView({
 
             <div className="p-4 rounded-2xl bg-black text-white flex items-center justify-between">
               <div>
-                <span className="text-[10px] font-mono uppercase text-zinc-400 block">Verified Score</span>
-                <span className="font-mono text-3xl font-extrabold text-orange-400">{result.percentage}%</span>
+                <span className="text-[10px] font-mono uppercase text-zinc-400 block">
+                  {isJambResult ? 'JAMB Aggregate' : 'Verified Score'}
+                </span>
+                <span className="font-mono text-3xl font-extrabold text-orange-400">
+                  {isJambResult ? `${finalScaledScore}/${finalMaxScore}` : `${result.percentage}%`}
+                </span>
+                {isJambResult && (
+                  <span className="block text-[10px] font-mono text-zinc-400">{result.percentage}% accuracy</span>
+                )}
               </div>
               <div className="text-right font-mono">
                 <span className="text-[10px] uppercase text-zinc-400 block">Finish Time</span>
@@ -580,7 +632,10 @@ export default function ResultView({
                     key={s.code}
                     className="px-2 py-1 rounded-lg bg-black/70 text-[10px] font-mono font-bold text-white"
                   >
-                    {s.code} <span className="text-orange-300">{s.pct}%</span>
+                    {s.code}{' '}
+                    <span className="text-orange-300">
+                      {isJambResult ? `${s.scaled}/100` : `${s.pct}%`}
+                    </span>
                   </span>
                 ))}
               </div>
@@ -649,7 +704,16 @@ export default function ResultView({
                   </div>
 
                   <div className="flex items-end justify-between">
-                    <span className="font-mono text-3xl font-extrabold text-orange-600">{s.pct}%</span>
+                    <span className="font-mono text-3xl font-extrabold text-orange-600">
+                      {isJambResult ? (
+                        <>
+                          {s.scaled}
+                          <span className="text-base text-zinc-400 font-bold">/100</span>
+                        </>
+                      ) : (
+                        `${s.pct}%`
+                      )}
+                    </span>
                     <span className="text-[11px] text-zinc-500 font-mono">
                       {s.correct}/{s.total} correct
                     </span>
@@ -751,7 +815,7 @@ export default function ResultView({
 
                     <div className="text-center font-mono flex-shrink-0">
                       <span className="text-base sm:text-xl font-extrabold text-orange-600 dark:text-amber-400 block">
-                        {item.score}%
+                        {formatStandingScore(item, matchedSitting || result).primary}
                       </span>
                       <span className="text-[10px] sm:text-xs text-teal-600 dark:text-teal-400 whitespace-nowrap">
                         ⚡ {formatDuration(item.timeSecs)}
@@ -843,7 +907,9 @@ export default function ResultView({
                   </div>
 
                   <div className="text-right font-mono flex-shrink-0">
-                    <span className="font-extrabold text-orange-600 dark:text-orange-400 block">{row.score}%</span>
+                    <span className="font-extrabold text-orange-600 dark:text-orange-400 block">
+                      {formatStandingScore(row, matchedSitting || result).primary}
+                    </span>
                     <span className="text-xs text-teal-600 dark:text-teal-400">{formatDuration(row.timeSecs)}</span>
                   </div>
                 </div>

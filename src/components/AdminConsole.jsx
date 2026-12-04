@@ -3,6 +3,13 @@ import AiaLogo from './AiaLogo';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { NIGERIAN_COURSES_OF_STUDY } from '../lib/nigeriaAcademicData';
 import {
+  calculateExamScore,
+  isJambScoring,
+  getJambMaxForSitting,
+  getCutOffScore,
+  formatStandingScore
+} from '../lib/scoring';
+import {
   LayoutGrid, CalendarClock, BookOpen, Users, KeyRound, Trophy, Settings, History, UserCheck,
   LogOut, Plus, Trash2, CheckCircle2, Copy, Check, Search, Upload, FileSpreadsheet, Download,
   Megaphone, Lock, Unlock, Clock, ExternalLink, ChevronLeft, ChevronRight, ChevronDown, Database,
@@ -16,7 +23,7 @@ const EMPTY_SITTING = {
   title: '', mode: 'OFFICIAL', allowedModes: ['OFFICIAL'], targetCourse: 'All Courses',
   priceNaira: 1000, retakePriceNaira: 0, requiresCode: true, durationMins: 20, questionCount: 25,
   passMark: 50, maxTabSwitches: 3, leaveAction: 'SUBMIT', isFeatured: true, shuffleQuestions: true,
-  allowedCourses: [], comboSittingIds: [], status: 'OPEN', resultsReleased: true,
+  allowedCourses: [], comboSittingIds: [], scoringMode: 'STANDARD', status: 'OPEN', resultsReleased: true,
   releaseMode: 'INSTANT', releaseAt: '', description: ''
 };
 
@@ -147,9 +154,10 @@ const THEME_CSS = `
  font-family:'Inter',ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-feature-settings:'cv11','ss01';font-variant-numeric:tabular-nums;
  background:radial-gradient(1100px 480px at 6% -8%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 60%),radial-gradient(800px 400px at 100% 0%,color-mix(in srgb,var(--info) 5%,transparent),transparent 60%),var(--bg);background-attachment:fixed;
  color:var(--text);min-height:100vh;min-height:100dvh;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased;overflow-x:clip}
-.ad-root.ad-dark{--bg:#09090b;--surface:#121215;--raised:#18181d;--surface2:#1b1b21;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.13);--text:#f3f2ef;--muted:#a19e97;--faint:#6f6c66;
- --accent:#ff7a45;--accent2:#ff9a5c;--accent-ink:#190a03;--ok:#4ade9b;--warn:#fbbf4a;--bad:#ff7b72;--info:#3fd6e6;
- --sh1:0 1px 0 rgba(255,255,255,.03) inset;--sh2:0 10px 30px -10px rgba(0,0,0,.7);--pop:0 30px 80px -10px rgba(0,0,0,.85);color-scheme:dark}
+.ad-root.ad-dark{--bg:#000000;--surface:#0a0a0c;--raised:#121216;--surface2:#141418;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.15);--text:#f5f5f4;--muted:#a1a1aa;--faint:#71717a;
+ --accent:#ff6a2b;--accent2:#ff8a4c;--accent-ink:#140702;--ok:#4ade9b;--warn:#fbbf4a;--bad:#ff7b72;--info:#2dd4bf;
+ --sh1:0 1px 0 rgba(255,255,255,.04) inset;--sh2:0 10px 30px -10px rgba(0,0,0,.9);--pop:0 30px 80px -10px rgba(0,0,0,.95);color-scheme:dark;background:#000000}
+@media(max-width:380px){.ad-seg button{font-size:.71rem;padding:0 .25rem}}
 .ad-root *{box-sizing:border-box}
 .ad-root button{cursor:pointer;font-family:inherit;transition:background-color .2s,border-color .2s,color .2s,transform .2s var(--ease),box-shadow .2s}
 .ad-root button:disabled{opacity:.5;cursor:not-allowed}
@@ -477,6 +485,7 @@ function ExamListItem({ s, archived, selected, onSelect, ownQs }) {
         <span className="block text-sm font-semibold ad-clip">{s.title}</span>
         <span className="block text-xs ad-muted ad-clip mt-0.5">
           {MODE_LABEL[s.mode] || s.mode} · {formatMins(s.durationMins)} · {Number(s.priceNaira) > 0 ? `₦${Number(s.priceNaira).toLocaleString()}` : 'Free'}
+          {combo && isJambScoring(s) && ` · JAMB /${getJambMaxForSitting(s)}`}
           {!combo && ` · ${ownQs > 0 ? `${ownQs} own Qs` : 'shared bank'}`}
         </span>
       </span>
@@ -517,6 +526,22 @@ function ExamDetail({ s, archived, ownQs, comboLine, copied, api, showHeader, on
           <span className="ad-label">Status</span>
           <Seg value={s.status} onChange={(v) => api.update(s.id, { status: v })} options={Object.entries(STATUS_META).map(([k, v]) => [k, v.label])} />
           <p className="ad-sub mt-2">{st.note}</p>
+        </div>
+      )}
+
+      {!archived && combo && (
+        <div>
+          <span className="ad-label">Scoring format</span>
+          <Seg
+            value={isJambScoring(s) ? 'JAMB' : 'STANDARD'}
+            onChange={(v) => api.update(s.id, { scoringMode: v })}
+            options={[['STANDARD', 'Standard (%)'], ['JAMB', `JAMB (/${getJambMaxForSitting(s)})`]]}
+          />
+          <p className="ad-sub mt-2">
+            {isJambScoring(s)
+              ? `Each subject scales to 100 marks regardless of question count (total /${getJambMaxForSitting(s)}, cut-off ${getCutOffScore(s.passMark || 50, getJambMaxForSitting(s))}/${getJambMaxForSitting(s)}).`
+              : 'Standard percentage score across all questions combined.'}
+          </p>
         </div>
       )}
 
@@ -761,6 +786,11 @@ function ScriptBody({ row, rank, total }) {
   const count = (s) => items.filter((x) => x.status === s).length;
   const pct = Number(row.percentage) || 0;
   const t = Number(row.time_spent_seconds) || 0;
+  const scriptJamb = isJambScoring(row) || (row.scaled_score !== undefined && row.scaled_score !== null && Number(row.max_score) > 0);
+  const jambCalc = scriptJamb ? calculateExamScore(qs, ans, 'JAMB') : null;
+  const jambMax = scriptJamb ? Number(row.max_score) || jambCalc?.maxScore || 400 : null;
+  const jambTotal = scriptJamb ? (row.scaled_score ?? jambCalc?.scaledScore ?? Math.round((pct / 100) * jambMax)) : null;
+  const jambSubjs = scriptJamb ? (Array.isArray(row.subject_scores_json) && row.subject_scores_json.length > 0 ? row.subject_scores_json : jambCalc?.subjectScores || []) : [];
   const shown = items.filter((x) => filter === 'ALL' || x.status === filter);
   const tone = { correct: 'ok', wrong: 'bad', skipped: 'muted' };
   const label = { correct: 'Correct', wrong: 'Wrong', skipped: 'Not answered' };
@@ -768,16 +798,37 @@ function ScriptBody({ row, rank, total }) {
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-4">
-        <div style={{ width: 88, height: 88, borderRadius: '50%', background: `conic-gradient(var(--accent) ${pct * 3.6}deg, var(--surface2) 0)`, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-          <div style={{ width: 68, height: 68, borderRadius: '50%', background: 'var(--surface)', display: 'grid', placeItems: 'center' }} className="text-xl font-bold">{pct}%</div>
+        <div style={{ width: 92, height: 92, borderRadius: '50%', background: `conic-gradient(var(--accent) ${pct * 3.6}deg, var(--surface2) 0)`, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+          <div style={{ width: 72, height: 72, borderRadius: '50%', background: 'var(--surface)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }} className="font-bold">
+            {scriptJamb ? (
+              <>
+                <span className="text-base leading-none">{jambTotal}</span>
+                <span className="text-[10px] ad-muted leading-tight">/{jambMax}</span>
+              </>
+            ) : (
+              <span className="text-xl">{pct}%</span>
+            )}
+          </div>
         </div>
         <div className="min-w-0">
           <h3 className="ad-display ad-clip" style={{ fontSize: '1.3rem' }}>{row.student_name}</h3>
           <p className="text-xs ad-muted ad-clip">{[row.department, row.institution].filter(Boolean).join(' · ')}</p>
           <p className="text-xs ad-muted ad-clip mt-0.5">{row.title}</p>
-          <p className="text-xs mt-1.5 flex flex-wrap gap-x-3 gap-y-1"><span><strong>#{rank}</strong> of {total}</span><span><strong>{Number(row.correct_count) || count('correct')}</strong>/{Number(row.total_questions) || qs.length} correct</span><span>{Math.floor(t / 60)}m {t % 60}s</span></p>
+          <p className="text-xs mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
+            <span><strong>#{rank}</strong> of {total}</span>
+            {scriptJamb && <span><strong>{jambTotal}/{jambMax}</strong> ({pct}%)</span>}
+            <span><strong>{Number(row.correct_count) || count('correct')}</strong>/{Number(row.total_questions) || qs.length} correct</span>
+            <span>{Math.floor(t / 60)}m {t % 60}s</span>
+          </p>
         </div>
       </div>
+      {scriptJamb && jambSubjs.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {jambSubjs.map((s) => (
+            <Pill key={s.code} tone="acc" className="ad-mono">{s.code}: {s.scaled}/100</Pill>
+          ))}
+        </div>
+      )}
 
       {qs.length === 0 ? (
         <div className="ad-note ad-warn"><AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" /><span>This script has no saved questions, so the answers can't be shown. Scripts submitted before answers were being saved will look like this.</span></div>
@@ -1071,8 +1122,10 @@ export default function AdminConsole({
   const [scriptLoading, setScriptLoading] = useState(false);
   const [scriptError, setScriptError] = useState('');
   useEffect(() => {
-    document.body.style.backgroundColor = dark ? '#09090b' : '#f3f1ec';
+    document.body.style.backgroundColor = dark ? '#000000' : '#f3f1ec';
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#000000' : '#f3f1ec');
   }, [dark]);
   useEffect(() => {
     if (activeNav === 'results' && resultsTab === 'analysis' && resultsSittingFilter !== 'ALL') loadExamScripts(resultsSittingFilter);
@@ -1372,6 +1425,7 @@ export default function AdminConsole({
       shuffleQuestions: sit.shuffleQuestions !== false,
       allowedCourses: sit.allowedCourses || [],
       comboSittingIds: sit.comboSittingIds || [],
+      scoringMode: sit.scoringMode || 'STANDARD',
       status: sit.status || 'OPEN',
       resultsReleased: sit.resultsReleased !== false,
       releaseMode: sit.releaseMode || (sit.resultsReleased === false ? 'HELD' : 'INSTANT'),
@@ -1528,6 +1582,7 @@ export default function AdminConsole({
       shuffleQuestions: Boolean(sittingForm.shuffleQuestions),
       allowedCourses: isCombo && comboIds.length >= 2 ? comboCourses : sittingForm.allowedCourses,
       comboSittingIds: comboIds,
+      scoringMode: isCombo && sittingForm.scoringMode === 'JAMB' ? 'JAMB' : 'STANDARD',
       status: finalStatus,
       // Speed Drills always show results at once
       resultsReleased: sittingForm.mode === 'PRACTICE' ? true : isReleasedBool,
@@ -1540,7 +1595,7 @@ export default function AdminConsole({
     setSavingSitting(true);
 
     if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase.from('sittings').upsert({
+      const baseDbRow = {
         id: payload.id, title: payload.title, mode: payload.mode, allowed_modes: payload.allowedModes,
         target_course: payload.targetCourse, price_naira: payload.priceNaira,
         retake_price_naira: payload.retakePriceNaira, requires_code: payload.requiresCode,
@@ -1551,7 +1606,19 @@ export default function AdminConsole({
         combo_sitting_ids: payload.comboSittingIds, status: payload.status,
         results_released: payload.resultsReleased, release_mode: payload.releaseMode,
         release_at: payload.releaseAt, description: payload.description
+      };
+      let { error } = await supabase.from('sittings').upsert({
+        ...baseDbRow,
+        scoring_mode: payload.scoringMode
       });
+
+      if (error && String(error.message || '').toLowerCase().includes('scoring_mode')) {
+        const retry = await supabase.from('sittings').upsert(baseDbRow);
+        error = retry.error;
+        if (!error) {
+          showCopyToast('Saved! Run supabase_jamb_upgrade.sql in Supabase to persist JAMB scoring in the cloud.');
+        }
+      }
 
       if (error) {
         setSavingSitting(false);
@@ -1599,7 +1666,7 @@ export default function AdminConsole({
     duration_mins: c.durationMins, question_count: c.questionCount || 20, pass_mark: c.passMark || 50,
     max_tab_switches: c.maxTabSwitches || 3, leave_action: c.leaveAction || 'SUBMIT',
     is_featured: Boolean(c.isFeatured), shuffle_questions: c.shuffleQuestions !== false,
-    allowed_courses: c.allowedCourses || [], combo_sitting_ids: c.comboSittingIds || [],
+    allowed_courses: c.allowedCourses || [], combo_sitting_ids: c.comboSittingIds || [], scoring_mode: c.scoringMode || 'STANDARD',
     status: c.status, results_released: c.resultsReleased, release_mode: c.releaseMode || 'INSTANT',
     release_at: c.releaseAt || null, description: c.description
   });
@@ -1632,8 +1699,16 @@ export default function AdminConsole({
       if (patch.status !== undefined) dbPatch.status = patch.status;
       if (patch.isFeatured !== undefined) dbPatch.is_featured = patch.isFeatured;
       if (patch.targetCourse !== undefined) dbPatch.target_course = patch.targetCourse;
+      if (patch.scoringMode !== undefined) dbPatch.scoring_mode = patch.scoringMode;
       if (Object.keys(dbPatch).length > 0) {
-        await supabase.from('sittings').update(dbPatch).eq('id', id);
+        const { error: updErr } = await supabase.from('sittings').update(dbPatch).eq('id', id);
+        if (updErr && dbPatch.scoring_mode !== undefined && String(updErr.message || '').toLowerCase().includes('scoring_mode')) {
+          const { scoring_mode, ...restPatch } = dbPatch;
+          if (Object.keys(restPatch).length > 0) {
+            await supabase.from('sittings').update(restPatch).eq('id', id);
+          }
+          showCopyToast('Run supabase_jamb_upgrade.sql in Supabase to save JAMB mode in the cloud.');
+        }
       }
     }
   };
@@ -2032,9 +2107,13 @@ export default function AdminConsole({
   };
 
   const handleExportResultsCsv = (rowsToExport, sittingTitle) => {
-    const header = 'Rank,Candidate Name,Institution,Department,Exam Sitting,Score (%),Finish Time (Secs)';
+    const header = 'Rank,Candidate Name,Institution,Department,Exam Sitting,Scoring Mode,Aggregate Score,Max Score,Score (%),Finish Time (Secs)';
     const body = rowsToExport
-      .map((r, i) => `${i + 1},"${r.name}","${r.institution || 'Nigeria'}","${r.dept}","${r.sittingTitle || sittingTitle}",${r.score},${r.timeSecs}`)
+      .map((r, i) => {
+        const sit = sittings.find((x) => String(x.id) === String(r.sittingId));
+        const fmt = formatStandingScore(r, sit);
+        return `${i + 1},"${r.name}","${r.institution || 'Nigeria'}","${r.dept}","${r.sittingTitle || sittingTitle}","${fmt.isJamb ? 'JAMB' : 'STANDARD'}",${fmt.isJamb ? fmt.scaledScore : ''},${fmt.isJamb ? fmt.maxScore : ''},${r.score},${r.timeSecs}`;
+      })
       .join('\n');
     const blob = new Blob([`${header}\n${body}`], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -2046,7 +2125,8 @@ export default function AdminConsole({
   };
 
   // ---------------------------------------------------------------- STUDENT SCRIPTS + ANALYSIS
-  const SCRIPT_COLS = 'id,email,student_name,department,institution,title,mode,sitting_id,total_questions,correct_count,percentage,time_spent_seconds,answers_json,questions_json';
+  const SCRIPT_COLS_BASE = 'id,email,student_name,department,institution,title,mode,sitting_id,total_questions,correct_count,percentage,time_spent_seconds,answers_json,questions_json';
+  const SCRIPT_COLS_JAMB = `${SCRIPT_COLS_BASE},scoring_mode,scaled_score,max_score,subject_scores_json`;
   const loadExamScripts = async (sittingId, force = false) => {
     const key = String(sittingId);
     if (!isSupabaseConfigured || !supabase) {
@@ -2055,8 +2135,9 @@ export default function AdminConsole({
     }
     if (!force && scriptsCache[key] && !scriptsCache[key].error) return;
     setScriptsCache((p) => ({ ...p, [key]: { rows: p[key]?.rows || [], loading: true, error: '' } }));
-    const { data, error } = await supabase.from('exam_results').select(SCRIPT_COLS).eq('sitting_id', key).limit(1000);
-    setScriptsCache((p) => ({ ...p, [key]: { rows: data || [], loading: false, error: error ? `Could not load scripts: ${error.message}` : '' } }));
+    let res = await supabase.from('exam_results').select(SCRIPT_COLS_JAMB).eq('sitting_id', key).limit(1000);
+    if (res.error) res = await supabase.from('exam_results').select(SCRIPT_COLS_BASE).eq('sitting_id', key).limit(1000);
+    setScriptsCache((p) => ({ ...p, [key]: { rows: res.data || [], loading: false, error: res.error ? `Could not load scripts: ${res.error.message}` : '' } }));
   };
 
   const openScript = async (r) => {
@@ -2068,9 +2149,10 @@ export default function AdminConsole({
     setScriptLoading(true);
     try {
       if (!isSupabaseConfigured || !supabase) throw new Error('Scripts are saved in the cloud database. Connect Supabase to see answers.');
-      const { data, error } = await supabase.from('exam_results').select(SCRIPT_COLS).eq('id', r.id).single();
-      if (error) throw new Error(error.message);
-      setScriptRow(data);
+      let res = await supabase.from('exam_results').select(SCRIPT_COLS_JAMB).eq('id', r.id).single();
+      if (res.error) res = await supabase.from('exam_results').select(SCRIPT_COLS_BASE).eq('id', r.id).single();
+      if (res.error) throw new Error(res.error.message);
+      setScriptRow(res.data);
     } catch (err) {
       setScriptError(err.message || 'Could not load this script.');
     } finally {
@@ -2185,14 +2267,18 @@ export default function AdminConsole({
       const questions = Array.isArray(row.questions_json) ? row.questions_json : [];
       const answers = row.answers_json && typeof row.answers_json === 'object' && !Array.isArray(row.answers_json) ? row.answers_json : {};
 
-      const totalQuestions = questions.length || Number(s.total) || 0;
-      const correctCount = questions.filter((q) => answers[q.id] === q.correctIndex).length;
-      const percentage = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+      const sittingIdRaw = row.sitting_id || s.sitting_id || '';
+      const matchedSit = sittings.find((x) => String(x.id) === String(sittingIdRaw));
+      const scoringMode = row.config_json?.scoringMode || matchedSit?.scoringMode || 'STANDARD';
+      const scoreSummary = calculateExamScore(questions, answers, scoringMode);
+
+      const totalQuestions = scoreSummary.totalQuestions || Number(s.total) || 0;
+      const correctCount = scoreSummary.correctCount;
+      const percentage = scoreSummary.percentage;
       const durationSeconds = Number(row.duration_seconds ?? s.duration_seconds) || 0;
       const remainingSeconds = row.remaining_seconds ?? s.remaining_seconds;
       const timeSpentSeconds = Math.max(1, durationSeconds - Math.max(0, Number(remainingSeconds ?? 0)));
 
-      const sittingIdRaw = row.sitting_id || s.sitting_id || '';
       const email = row.email || s.email || '';
       const studentName = row.student_name || s.student_name;
       const department = row.department || s.department || 'General';
@@ -2203,17 +2289,30 @@ export default function AdminConsole({
       const knownRow = standings.find((r) => String(r.email || '').toLowerCase() === String(email).toLowerCase() && r.institution);
       const institution = row.institution || row.config_json?.institution || knownRow?.institution || '';
 
-      const { data: saved, error: insertError } = await supabase
+      const baseResRow = {
+        user_id: row.user_id, email, student_name: studentName, institution, department,
+        sitting_id: String(sittingIdRaw).startsWith('combo__') ? null : sittingIdRaw || null,
+        mode, title: sittingTitle, total_questions: totalQuestions, correct_count: correctCount,
+        percentage, time_spent_seconds: timeSpentSeconds, answers_json: answers, questions_json: questions
+      };
+
+      let ins = await supabase
         .from('exam_results')
         .insert({
-          user_id: row.user_id, email, student_name: studentName, institution, department,
-          sitting_id: String(sittingIdRaw).startsWith('combo__') ? null : sittingIdRaw || null,
-          mode, title: sittingTitle, total_questions: totalQuestions, correct_count: correctCount,
-          percentage, time_spent_seconds: timeSpentSeconds, answers_json: answers, questions_json: questions
+          ...baseResRow,
+          scoring_mode: scoreSummary.scoringMode,
+          scaled_score: scoreSummary.scaledScore,
+          max_score: scoreSummary.maxScore,
+          subject_scores_json: scoreSummary.subjectScores
         })
         .select()
         .single();
 
+      if (ins.error && String(ins.error.message || '').toLowerCase().includes('scoring_mode')) {
+        ins = await supabase.from('exam_results').insert(baseResRow).select().single();
+      }
+
+      const { data: saved, error: insertError } = ins;
       if (insertError) {
         throw new Error('Could not save the result, so the script was NOT submitted. ' + insertError.message);
       }
@@ -2226,14 +2325,20 @@ export default function AdminConsole({
         if (alreadyThere) return prev;
         const entry = {
           id: saved?.id || 'res_' + Date.now(), name: studentName, email, institution, dept: department,
-          sittingId: sittingIdRaw, sittingTitle, mode, score: percentage, timeSecs: timeSpentSeconds
+          sittingId: sittingIdRaw, sittingTitle, mode, score: percentage,
+          scoringMode: scoreSummary.scoringMode, scaledScore: scoreSummary.scaledScore,
+          maxScore: scoreSummary.maxScore, subjectScores: scoreSummary.subjectScores,
+          timeSecs: timeSpentSeconds
         };
         return [...prev, entry].sort((a, b) => (b.score !== a.score ? b.score - a.score : a.timeSecs - b.timeSecs));
       });
 
       await callAdminRpc('admin_mark_submitted', { p_id: s.id });
       await loadLiveSessions(true);
-      showCopyToast(`Submitted ${studentName}'s script: ${correctCount}/${totalQuestions} (${percentage}%).`);
+      const toastScore = scoreSummary.scoringMode === 'JAMB' && scoreSummary.maxScore
+        ? `${scoreSummary.scaledScore}/${scoreSummary.maxScore} (${percentage}%)`
+        : `${correctCount}/${totalQuestions} (${percentage}%)`;
+      showCopyToast(`Submitted ${studentName}'s script: ${toastScore}.`);
       logAdminAction('Submitted locked script', sessionLabel(s));
     });
   };
@@ -3344,7 +3449,19 @@ export default function AdminConsole({
                 </div>
 
                 <div className="ad-panel ad-bleed ad-stats">
-                  {[['Submitted (1st try)', resultsForSelectedSitting.length, ''], [`Passed (≥${passMarkInView}%)`, passCountInView, 'var(--ok)'], ['Average', `${avgScoreInView}%`, ''], ['Highest', `${highestScoreInView}%`, 'var(--accent)']].map(([label, value, color]) => (
+                  {(() => {
+                    const isJambView = isJambScoring(selectedResultSitting);
+                    const jambViewMax = isJambView ? getJambMaxForSitting(selectedResultSitting) : 400;
+                    const cutOffView = isJambView ? getCutOffScore(passMarkInView, jambViewMax) : passMarkInView;
+                    const avgDisplay = isJambView ? `${Math.round((avgScoreInView / 100) * jambViewMax)}/${jambViewMax}` : `${avgScoreInView}%`;
+                    const highDisplay = isJambView ? `${Math.round((highestScoreInView / 100) * jambViewMax)}/${jambViewMax}` : `${highestScoreInView}%`;
+                    return [
+                      ['Submitted (1st try)', resultsForSelectedSitting.length, ''],
+                      [isJambView ? `Passed (≥${cutOffView}/${jambViewMax})` : `Passed (≥${passMarkInView}%)`, passCountInView, 'var(--ok)'],
+                      ['Average', avgDisplay, ''],
+                      ['Highest', highDisplay, 'var(--accent)']
+                    ];
+                  })().map(([label, value, color]) => (
                     <div key={label}>
                       <span className="text-xs ad-muted block">{label}</span>
                       <span className="block text-2xl font-bold mt-1" style={{ color: color || 'inherit', letterSpacing: '-.02em' }}>{value}</span>
@@ -3389,7 +3506,9 @@ export default function AdminConsole({
                                   <span className="text-xs ad-muted block ad-clip">{r.dept} · {r.sittingTitle || r.mode}</span>
                                 </span>
                                 <span className="text-right flex-shrink-0">
-                                  <span className="text-sm font-extrabold block" style={{ color: passed ? 'var(--ok)' : 'var(--bad)' }}>{r.score}%</span>
+                                  <span className="text-sm font-extrabold block" style={{ color: passed ? 'var(--ok)' : 'var(--bad)' }}>
+                                    {formatStandingScore(r, sittings.find((s) => String(s.id) === String(r.sittingId))).primary}
+                                  </span>
                                   <span className="text-xs ad-faint">{formatSecs(r.timeSecs)}</span>
                                 </span>
                                 <ChevronRight className="w-4 h-4 ad-faint flex-shrink-0" />
@@ -3858,6 +3977,23 @@ export default function AdminConsole({
                     <button type="button" onClick={useComboTotals} className="ad-btn ad-btn-sm">Use this price & time</button>
                   </div>
                 )}
+
+                <div className="pt-2 space-y-1.5">
+                  <span className="ad-label">Scoring format</span>
+                  <Seg
+                    value={sittingForm.scoringMode === 'JAMB' ? 'JAMB' : 'STANDARD'}
+                    onChange={(v) => setSittingForm((prev) => ({ ...prev, scoringMode: v }))}
+                    options={[
+                      ['STANDARD', 'Standard (%)'],
+                      ['JAMB', `JAMB (/${Math.max(2, sittingForm.comboSittingIds.length || sittingForm.allowedCourses.length || 4) * 100})`]
+                    ]}
+                  />
+                  <p className="ad-sub">
+                    {sittingForm.scoringMode === 'JAMB'
+                      ? `Each subject automatically scales to 100 marks regardless of question count (e.g. 60 Qs in English + 40 Qs in 3 other subjects = 400 total).`
+                      : 'Scores are calculated as an overall percentage (%) across all questions.'}
+                  </p>
+                </div>
               </section>
             )}
 
@@ -3895,7 +4031,15 @@ export default function AdminConsole({
                   </div>
                 )}
 
-                <Field label="Pass mark (%)"><input type="number" min={10} max={100} value={sittingForm.passMark} onChange={(e) => setSittingForm({ ...sittingForm, passMark: e.target.value })} className="ad-input ad-mono" /></Field>
+                <div>
+                  <span className="ad-label">{isComboForm && sittingForm.scoringMode === 'JAMB' ? 'Cut-off (%)' : 'Pass mark (%)'}</span>
+                  <input type="number" min={10} max={100} value={sittingForm.passMark} onChange={(e) => setSittingForm({ ...sittingForm, passMark: e.target.value })} className="ad-input ad-mono" />
+                  {isComboForm && sittingForm.scoringMode === 'JAMB' && (
+                    <span className="text-xs ad-faint ad-mono block mt-1">
+                      = {getCutOffScore(sittingForm.passMark, Math.max(2, sittingForm.comboSittingIds.length || sittingForm.allowedCourses.length || 4) * 100)} / {Math.max(2, sittingForm.comboSittingIds.length || sittingForm.allowedCourses.length || 4) * 100} cut-off
+                    </span>
+                  )}
+                </div>
                 {!isSpeedForm && <Field label="Max screen leaves"><input type="number" min={1} max={20} value={sittingForm.maxTabSwitches} onChange={(e) => setSittingForm({ ...sittingForm, maxTabSwitches: e.target.value })} className="ad-input ad-mono" /></Field>}
               </div>
 
