@@ -886,6 +886,13 @@ export default function App() {
   const [sessionNow, setSessionNow] = useState(null);
   const [checkingSessions, setCheckingSessions] = useState(false);
   const deviceCheckDoneRef = useRef(false);
+  const launchStripRef = useRef(null);
+  const launchHighlightTimerRef = useRef(null);
+  const [highlightLaunchStrip, setHighlightLaunchStrip] = useState(false);
+
+  useEffect(() => {
+    return () => clearTimeout(launchHighlightTimerRef.current);
+  }, []);
 
   const [pendingSharedExamId, setPendingSharedExamId] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -2084,11 +2091,23 @@ export default function App() {
     return null;
   };
 
+  const scrollToLaunchStrip = () => {
+    const el = launchStripRef.current;
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightLaunchStrip(true);
+    clearTimeout(launchHighlightTimerRef.current);
+    launchHighlightTimerRef.current = setTimeout(() => {
+      setHighlightLaunchStrip(false);
+    }, 1100);
+  };
+
   const handleSelectSittingCard = (sit, launchImmediately = false) => {
+    const switchingTab = activeTab !== 'tests';
     setPendingCombo(null);
     setSelectedMode(sit.mode);
     setSelectedSittingId(sit.id);
-    if (activeTab !== 'tests') setActiveTab('tests');
+    if (switchingTab) setActiveTab('tests');
     if (launchImmediately) {
       const open = getOpenSessionForSitting(sit.id);
       if (open) {
@@ -2114,6 +2133,8 @@ export default function App() {
           launchExamRoomForSitting(sit);
         }
       }, 40);
+    } else {
+      setTimeout(scrollToLaunchStrip, switchingTab ? 80 : 30);
     }
   };
 
@@ -3566,7 +3587,14 @@ export default function App() {
               </section>
 
               {/* LAUNCH ACTION STRIP */}
-              <div className="relative overflow-hidden p-4 sm:px-6 rounded-3xl bg-zinc-950/95 dark:bg-zinc-900/90 backdrop-blur-xl border border-zinc-800 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
+              <div
+                ref={launchStripRef}
+                className={`relative overflow-hidden p-4 sm:px-6 rounded-3xl bg-zinc-950/95 dark:bg-zinc-900/90 backdrop-blur-xl border text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg scroll-mb-28 transition-all duration-300 ${
+                  highlightLaunchStrip
+                    ? 'border-orange-500 ring-2 ring-orange-500/40 shadow-orange-600/25'
+                    : 'border-zinc-800'
+                }`}
+              >
                 <div className="relative z-10 min-w-0 flex-1">
                   <span className="text-[11px] font-mono uppercase tracking-wider text-teal-400 block truncate">
                     {activeSittingForMode.mode}
