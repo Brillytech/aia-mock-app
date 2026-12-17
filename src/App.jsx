@@ -885,7 +885,6 @@ export default function App() {
   const [openSessions, setOpenSessions] = useState([]);
   const [sessionNow, setSessionNow] = useState(null);
   const [checkingSessions, setCheckingSessions] = useState(false);
-  const deviceCheckDoneRef = useRef(false);
   const launchStripRef = useRef(null);
   const launchHighlightTimerRef = useRef(null);
   const [highlightLaunchStrip, setHighlightLaunchStrip] = useState(false);
@@ -1002,52 +1001,21 @@ export default function App() {
       const srvNow = data.server_now || new Date().toISOString();
       setSessionNow(srvNow);
 
-      // Device-change check on initial load:
-      // If an ACTIVE session exists that was never re-admitted (readmit_count === 0)
-      // and this browser has no matching local exam state, lock it as DEVICE_CHANGE.
-      if (!deviceCheckDoneRef.current && !activeExamSession) {
-        deviceCheckDoneRef.current = true;
-        let localExamId = null;
-        try {
-          const raw = localStorage.getItem('aia_active_exam_state');
-          if (raw) localExamId = JSON.parse(raw)?.sessionId || null;
-        } catch {
-          localExamId = null;
-        }
-
-        const updatedList = [];
-        for (const sess of list) {
-          if (
-            sess.status === 'ACTIVE' &&
-            Number(sess.readmit_count || 0) === 0 &&
-            localExamId !== sess.id
-          ) {
-            const { data: lockRes } = await supabase.rpc('lock_exam_session', {
-              p_id: sess.id,
-              p_reason: 'DEVICE_CHANGE'
-            });
-            updatedList.push(
-              lockRes?.session || { ...sess, status: 'LOCKED', lock_reason: 'DEVICE_CHANGE' }
-            );
-          } else {
-            updatedList.push(sess);
-          }
-        }
-        setOpenSessions(updatedList);
-      } else {
-        setOpenSessions(list);
-      }
+      // Do not infer device changes from missing browser storage.
+      // PWA installs, browser restores and storage timing can legitimately leave
+      // local state unavailable while the authenticated server session is valid.
+      // Keep ACTIVE sessions resumable; only an explicit admin/user action may lock them.
+      setOpenSessions(list);
     } catch {
       /* ignore transient errors */
     } finally {
       setCheckingSessions(false);
     }
-  }, [canUseServerSessions, activeExamSession]);
+  }, [canUseServerSessions]);
 
   // Fetch open sessions on login, subscribe to live updates, and poll every 15s
   useEffect(() => {
     if (!canUseServerSessions || isAdminRoute) return;
-    deviceCheckDoneRef.current = false;
     fetchOpenSessions();
 
     const channel = supabase
@@ -1501,7 +1469,7 @@ export default function App() {
       const targetId = activeExamSession?.sessionId;
       if (canUseServerSessions && targetId && activeExamSession?.serverSession) {
         try {
-          await supabase.rpc('lock_exam_session', {
+          const { data, error } = await supabase.rpc('lock_exam_session', {
             p_id: targetId,
             p_reason: reason,
             p_answers: snapshot?.answers || null,
@@ -1509,6 +1477,9 @@ export default function App() {
             p_index: snapshot?.currentIndex ?? null,
             p_cheat: snapshot?.cheatWarnings ?? null
           });
+          // If the server deadline has already passed, let ExamRoom perform its
+          // normal graded TIME_UP submission instead of converting it to LOCKED.
+          if (!error && data?.status === 'TIME_UP') return { status: 'TIME_UP' };
         } catch {
           /* ignore */
         }
@@ -1519,6 +1490,7 @@ export default function App() {
       setActiveTab('tests');
       await fetchOpenSessions();
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      return { status: 'LOCKED' };
     },
     [canUseServerSessions, activeExamSession, fetchOpenSessions]
   );

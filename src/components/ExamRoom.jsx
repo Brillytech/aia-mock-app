@@ -145,10 +145,6 @@ export default function ExamRoom({
   const leaveCountRef = useRef(initialWarnings);
   const [cheatWarnings, setCheatWarnings] = useState(initialWarnings);
   const [leaveNotice, setLeaveNotice] = useState(null);
-  const [windowBlurred, setWindowBlurred] = useState(false);
-  const [docHidden, setDocHidden] = useState(false);
-  const [flashShield, setFlashShield] = useState(false);
-  const flashTimerRef = useRef(null);
 
   // Server sync & lock states
   const [reconnecting, setReconnecting] = useState(false);
@@ -198,7 +194,6 @@ export default function ExamRoom({
     !isSubmitting &&
     !closedByServer &&
     !lockingNow;
-  const shieldVisible = running && (windowBlurred || docHidden || flashShield);
 
   // Keep latest snapshot in a ref so timers and event listeners never read stale state
   const snapshotRef = useRef({
@@ -214,21 +209,16 @@ export default function ExamRoom({
     cheatWarnings
   };
 
-  // Watermark (candidate name / email, faint diagonal pattern)
+  // Fixed academy watermark: candidate names and email addresses are never exposed here.
   const watermarkStyle = useMemo(() => {
-    const label =
-      [sessionConfig.candidateName, sessionConfig.candidateEmail || sessionConfig.email]
-        .filter(Boolean)
-        .join(' · ')
-        .slice(0, 48) || 'AIA ACADEMY';
-    const esc = label.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const label = 'AIA•ACADEMY';
     const svg =
       `<svg xmlns='http://www.w3.org/2000/svg' width='420' height='260'>` +
       `<text x='210' y='130' text-anchor='middle' transform='rotate(-25 210 130)' ` +
-      `font-family='Arial, sans-serif' font-size='13' font-weight='600' ` +
-      `fill='rgba(120,120,120,0.17)'>${esc}</text></svg>`;
+      `font-family='Arial, sans-serif' font-size='16' font-weight='700' ` +
+      `letter-spacing='1' fill='rgba(120,120,120,0.17)'>${label}</text></svg>`;
     return { backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")` };
-  }, [sessionConfig.candidateName, sessionConfig.candidateEmail, sessionConfig.email]);
+  }, []);
 
   // ---------- Server Progress Sync ----------
   const pushProgress = useCallback(
@@ -429,96 +419,29 @@ export default function ExamRoom({
     return () => document.body.classList.remove('exam-active');
   }, [running]);
 
-  const triggerFlash = useCallback((ms = 1500) => {
-    setFlashShield(true);
-    clearTimeout(flashTimerRef.current);
-    flashTimerRef.current = setTimeout(() => setFlashShield(false), ms);
-  }, []);
-  useEffect(() => () => clearTimeout(flashTimerRef.current), []);
-
-  const clearClipboard = () => {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(' ').catch(() => {});
-      }
-    } catch {
-      /* ignore */
-    }
-  };
-
-  // Black shield when the window loses focus + save progress when hidden
-  useEffect(() => {
-    if (!running) return;
-    const onBlur = () => setWindowBlurred(true);
-    const onFocus = () => setWindowBlurred(false);
-    const onVisibility = () => {
-      setDocHidden(document.hidden);
-      if (document.hidden && hasServerSession) {
-        pushProgressRef.current(true);
-      }
-    };
-    const onBeforePrint = () => triggerFlash(2500);
-    window.addEventListener('blur', onBlur);
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('beforeprint', onBeforePrint);
-    return () => {
-      window.removeEventListener('blur', onBlur);
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('beforeprint', onBeforePrint);
-    };
-  }, [running, hasServerSession, triggerFlash]);
-
-  // Block screenshot / print / save / DevTools shortcuts
-  useEffect(() => {
-    if (!running) return;
-    const isBlockedCombo = (e) => {
-      const k = (e.key || '').toLowerCase();
-      const ctrl = e.ctrlKey || e.metaKey;
-      if (e.key === 'PrintScreen' || e.key === 'F12') return true;
-      if (ctrl && (k === 'p' || k === 's' || k === 'u')) return true;
-      if (ctrl && e.shiftKey && ['i', 'j', 'c', 's'].includes(k)) return true;
-      if (e.metaKey && e.shiftKey && ['Digit3', 'Digit4', 'Digit5'].includes(e.code)) return true;
-      return false;
-    };
-    const onKeyDown = (e) => {
-      if (isBlockedCombo(e)) {
-        e.preventDefault();
-        e.stopPropagation();
-        clearClipboard();
-        triggerFlash(1500);
-      }
-    };
-    const onKeyUp = (e) => {
-      if (e.key === 'PrintScreen') {
-        clearClipboard();
-        triggerFlash(2000);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener('keyup', onKeyUp, true);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('keyup', onKeyUp, true);
-    };
-  }, [running, triggerFlash]);
-
   // Screen-leave counter + refresh warning (Official & Combo)
   useEffect(() => {
     if (!running || isSpeedDrill) return;
     const onVis = () => {
       if (!document.hidden) return;
+      if (hasServerSession) pushProgressRef.current(true);
       leaveCountRef.current += 1;
       const next = leaveCountRef.current;
       setCheatWarnings(next);
       if (next >= maxAllowedLeaves) {
-        if (sessionConfig.leaveAction === 'LOCK' && hasServerSession && lockRef.current) {
+        if (endsAtRef.current && endsAtRef.current <= Date.now()) {
+          submitRef.current('TIME_UP');
+        } else if (sessionConfig.leaveAction === 'LOCK' && hasServerSession && lockRef.current) {
           setLockingNow(true);
-          lockRef.current('TOO_MANY_LEAVES', {
+          Promise.resolve(lockRef.current('TOO_MANY_LEAVES', {
             ...snapshotRef.current,
             cheatWarnings: next
-          });
+          })).then((result) => {
+            if (result?.status === 'TIME_UP') {
+              setLockingNow(false);
+              submitRef.current('TIME_UP');
+            }
+          }).catch(() => setLockingNow(false));
         } else {
           submitRef.current('TOO_MANY_LEAVES');
         }
@@ -552,7 +475,6 @@ export default function ExamRoom({
     if (!running) return;
     const handleKeyDown = (e) => {
       if (
-        shieldVisible ||
         showReportModal ||
         showSubmitModal ||
         showMobileMap ||
@@ -580,7 +502,6 @@ export default function ExamRoom({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     running,
-    shieldVisible,
     showReportModal,
     showSubmitModal,
     showMobileMap,
@@ -621,8 +542,16 @@ export default function ExamRoom({
 
   const handleConfirmLeave = async () => {
     setShowLeaveModal(false);
+    if (timeLeft <= 0) {
+      submitRef.current('TIME_UP');
+      return;
+    }
     setLockingNow(true);
-    await onLeaveExam(snapshotRef.current);
+    const result = await onLeaveExam(snapshotRef.current);
+    if (result?.status === 'TIME_UP') {
+      setLockingNow(false);
+      submitRef.current('TIME_UP');
+    }
   };
 
   const jumpToSubject = (code) => {
@@ -847,10 +776,6 @@ export default function ExamRoom({
                   </Rule>
                 )}
 
-                <Rule icon={ShieldCheck} color="text-red-500" title="Screen protection:">
-                  Screenshots, copying, right-click and printing are blocked. The screen turns black when you
-                  leave this window, and your name is faintly printed across the paper.
-                </Rule>
               </div>
 
               <div className="space-y-4 text-sm text-zinc-300">
@@ -1006,11 +931,7 @@ export default function ExamRoom({
 
   return (
     <div
-      className="exam-protected select-none h-[100dvh] overflow-hidden flex flex-col bg-[#fbfaf8] dark:bg-zinc-950 animate-view relative font-sans"
-      onContextMenu={(e) => e.preventDefault()}
-      onCopy={(e) => e.preventDefault()}
-      onCut={(e) => e.preventDefault()}
-      onDragStart={(e) => e.preventDefault()}
+      className="h-[100dvh] overflow-hidden flex flex-col bg-[#fbfaf8] dark:bg-zinc-950 animate-view relative font-sans"
     >
       <div
         className="pointer-events-none fixed inset-0 z-[45]"
@@ -1018,18 +939,7 @@ export default function ExamRoom({
         aria-hidden="true"
       />
 
-      {shieldVisible && (
-        <div className="fixed inset-0 z-[100] bg-black text-white flex flex-col items-center justify-center p-6 text-center">
-          <ShieldCheck className="w-12 h-12 text-orange-500 mb-4" />
-          <h2 className="text-lg font-bold mb-1">Exam hidden</h2>
-          <p className="text-sm text-zinc-400 max-w-xs">
-            The exam is hidden while you are away from this window. The timer is still running. Return to this
-            window to continue.
-          </p>
-        </div>
-      )}
-
-      {leaveNotice && !shieldVisible && (
+      {leaveNotice && (
         <div className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white dark:bg-zinc-900 rounded-3xl max-w-sm w-full p-6 space-y-4 border border-zinc-200 dark:border-zinc-800 text-center">
             <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
