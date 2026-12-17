@@ -833,7 +833,7 @@ export default function ExamRoom({
                 <LayoutGrid className="w-5 h-5 text-zinc-500 flex-shrink-0 mt-0.5" />
                 <p className="leading-relaxed">
                   <strong className="text-white">Keyboard shortcuts:</strong> Press{' '}
-                  <strong className="text-white">A–E</strong> to select an option. Press{' '}
+                  the radio control to choose an answer. Press{' '}
                   <strong className="text-white">N</strong> or <strong className="text-white">→</strong> for
                   next, and <strong className="text-white">P</strong> or <strong className="text-white">←</strong>{' '}
                   for previous.
@@ -1195,32 +1195,39 @@ export default function ExamRoom({
               {currentQ.question}
             </h2>
 
-            <div className={`flex flex-col flex-shrink-0 ${fit.gap}`}>
+            <div
+              className={`flex flex-col flex-shrink-0 ${fit.gap}`}
+              role="radiogroup"
+              aria-label="Answer options"
+            >
               {currentQ.options.map((optionText, idx) => {
                 const isSelected = selectedAnswerForCurrent === idx;
-                const optionLabel = ['A', 'B', 'C', 'D', 'E'][idx];
-
-                const rowClass = isSelected
-                  ? 'bg-orange-50 border-orange-500 text-orange-900 dark:bg-orange-500/10 dark:text-orange-400'
-                  : 'bg-white border-zinc-200 dark:bg-zinc-900 dark:border-zinc-800 hover:border-orange-400 text-zinc-800 dark:text-zinc-200';
-
-                const badgeClass = isSelected
-                  ? 'bg-orange-600 text-white'
-                  : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400';
 
                 return (
                   <button
                     key={idx}
                     type="button"
+                    role="radio"
+                    aria-checked={isSelected}
                     onClick={() => handleSelectOption(idx)}
-                    className={`w-full text-left rounded-xl border-2 transition-colors flex items-start gap-3 flex-shrink-0 ${fit.pad} ${rowClass}`}
+                    className={`group w-full text-left rounded-2xl border-2 transition-all duration-200 ease-out flex items-center gap-3.5 flex-shrink-0 ${fit.pad} ${
+                      isSelected
+                        ? 'bg-orange-50 border-orange-500 text-orange-950 shadow-md shadow-orange-500/10 dark:bg-orange-500/10 dark:text-orange-200 ring-2 ring-orange-500/10'
+                        : 'bg-white border-zinc-200 dark:bg-zinc-900 dark:border-zinc-800 hover:border-orange-400 hover:bg-orange-50/50 dark:hover:bg-orange-500/[0.06] text-zinc-800 dark:text-zinc-200'
+                    }`}
                   >
                     <span
-                      className={`w-6 h-6 rounded-lg font-mono text-xs font-bold flex items-center justify-center flex-shrink-0 ${badgeClass}`}
+                      aria-hidden="true"
+                      className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all duration-200 ${
+                        isSelected
+                          ? 'border-orange-600 bg-orange-600'
+                          : 'border-zinc-300 dark:border-zinc-600 group-hover:border-orange-500'
+                      }`}
                     >
-                      {optionLabel}
+                      <span className={`w-2 h-2 rounded-full bg-white transition-transform duration-200 ${isSelected ? 'scale-100' : 'scale-0'}`} />
                     </span>
-                    <span className={`leading-snug flex-1 min-w-0 pt-0.5 ${fit.o}`}>{optionText}</span>
+                    <span className={`leading-snug flex-1 min-w-0 ${fit.o}`}>{optionText}</span>
+                    {isSelected && <CheckCircle2 className="w-4 h-4 text-orange-600 dark:text-orange-400 flex-shrink-0" />}
                   </button>
                 );
               })}

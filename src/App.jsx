@@ -493,6 +493,32 @@ function shuffleArray(arr) {
   return copy;
 }
 
+// Randomize each question's options while keeping its correct answer attached
+// to the same option. Answers are stored by option index during an attempt.
+function shuffleQuestionOptions(question) {
+  if (!question || !Array.isArray(question.options) || question.options.length < 2) {
+    return question;
+  }
+
+  const shuffledIndexes = shuffleArray(question.options.map((_, index) => index));
+  const originalCorrectIndex = Number(question.correctIndex);
+  const hasValidCorrectIndex =
+    question.correctIndex !== null &&
+    question.correctIndex !== undefined &&
+    question.correctIndex !== '' &&
+    Number.isInteger(originalCorrectIndex) &&
+    originalCorrectIndex >= 0 &&
+    originalCorrectIndex < question.options.length;
+
+  return {
+    ...question,
+    options: shuffledIndexes.map((index) => question.options[index]),
+    correctIndex: hasValidCorrectIndex
+      ? shuffledIndexes.indexOf(originalCorrectIndex)
+      : question.correctIndex
+  };
+}
+
 function getUniqueFirstAttempts(rows, isSingleSitting = false) {
   const seen = new Set();
   const unique = [];
@@ -1793,7 +1819,7 @@ export default function App() {
 
   const assembleSingleSet = (sit) => {
     let qs = getQuestionPool(sit);
-    if (sit.shuffleQuestions !== false) qs = shuffleArray(qs);
+    qs = shuffleArray(qs);
     if (sit.questionCount && qs.length > sit.questionCount) {
       qs = qs.slice(0, sit.questionCount);
     }
@@ -1924,7 +1950,7 @@ export default function App() {
     if (sit.mode === 'BUNDLED' && courseIds.length > 1) {
       const perSubject = courseIds.flatMap((cid) => {
         let qs = questionBank.filter((q) => q.courseId === cid);
-        if (sit.shuffleQuestions !== false) qs = shuffleArray(qs);
+        qs = shuffleArray(qs);
         if (sit.questionCount && qs.length > sit.questionCount) {
           qs = qs.slice(0, sit.questionCount);
         }
@@ -2210,7 +2236,13 @@ export default function App() {
   // Start exam (with server session for Official & Combo exams)
   const launchExamRoomForSitting = async (sitObj, customQuestions = null, customTitle = null) => {
     const targetSitting = sitObj || activeSittingForMode;
-    const filteredQuestions = customQuestions || assembleQuestionsForSitting(targetSitting);
+    // Every attempt gets its own randomized question/option order. The shuffled
+    // questions (including remapped correctIndex values) are then persisted in
+    // the server session, so refreshes/readmissions keep the same exam order.
+    const assembledQuestions = customQuestions
+      ? shuffleArray(customQuestions)
+      : assembleQuestionsForSitting(targetSitting);
+    const filteredQuestions = assembledQuestions.map(shuffleQuestionOptions);
     const durationSeconds = getSittingDurationSeconds(targetSitting);
     const draftSessionId = 'sess_' + Date.now();
     const shouldStartServerSession =

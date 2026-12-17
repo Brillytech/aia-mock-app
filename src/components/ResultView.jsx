@@ -48,9 +48,15 @@ export default function ResultView({
   const QUESTIONS_PER_PAGE = 3;
   const STANDINGS_PER_PAGE = 8;
 
-  const resultQuestions = result.questions || [];
+  const resultQuestions = Array.isArray(result.questions) ? result.questions : [];
   const resultAnswers = result.answers || {};
-  const missedQuestions = result.missedQuestions || [];
+  // Derive review status from the complete question list and saved answer map.
+  // This avoids hiding questions when a stored missedQuestions list is incomplete.
+  const missedQuestions = resultQuestions.filter((q) => {
+    const selected = resultAnswers[q.id];
+    return selected === undefined || selected === null || selected === '' || selected !== q.correctIndex;
+  });
+  const correctQuestionCount = resultQuestions.length - missedQuestions.length;
 
   const matchedSitting = sittings.find((s) => String(s.id) === String(result.sittingId));
   const passMark = matchedSitting?.passMark || result.passMark || 50;
@@ -366,7 +372,9 @@ export default function ResultView({
 
   // ---------- Corrections (with subject filter + per-subject numbering for combos) ----------
   const filteredQuestions = resultQuestions.filter((q) => {
-    const isCorrect = resultAnswers[q.id] === q.correctIndex;
+    const selected = resultAnswers[q.id];
+    const isAnswered = selected !== undefined && selected !== null && selected !== '';
+    const isCorrect = isAnswered && selected === q.correctIndex;
     if (isComboResult && reviewSubject !== 'ALL' && q.courseCode !== reviewSubject) return false;
     if (reviewFilter === 'missed') return !isCorrect;
     if (reviewFilter === 'correct') return isCorrect;
@@ -951,7 +959,7 @@ export default function ResultView({
               {[
                 { id: 'all', label: `All (${resultQuestions.length})` },
                 { id: 'missed', label: `Missed (${missedQuestions.length})` },
-                { id: 'correct', label: `Correct (${resultQuestions.length - missedQuestions.length})` }
+                { id: 'correct', label: `Correct (${correctQuestionCount})` }
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -1001,8 +1009,11 @@ export default function ResultView({
             <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border-y border-zinc-200 dark:border-zinc-800">
               {paginatedReview.map((q) => {
                 const userSelected = resultAnswers[q.id];
-                const isCorrect = userSelected === q.correctIndex;
+                const isAnswered = userSelected !== undefined && userSelected !== null && userSelected !== '';
+                const isCorrect = isAnswered && userSelected === q.correctIndex;
                 const isSaved = bookmarks.some((b) => b.id === q.id);
+                const selectedOptionText = isAnswered ? q.options?.[userSelected] : null;
+                const correctOptionText = q.options?.[q.correctIndex];
 
                 return (
                   <div key={q.id} className="py-6 space-y-4">
@@ -1021,7 +1032,7 @@ export default function ResultView({
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-500/10 text-xs font-bold text-red-500">
                             <XCircle className="w-3.5 h-3.5" />{' '}
-                            {userSelected === undefined ? 'Unanswered' : 'Missed'}
+                            {isAnswered ? 'Incorrect' : 'Not Answered'}
                           </span>
                         )}
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-orange-600/15 via-amber-500/15 to-orange-600/10 border border-orange-500/35 text-orange-700 dark:text-orange-300 font-mono text-[10px] font-extrabold tracking-widest uppercase">
@@ -1070,6 +1081,31 @@ export default function ResultView({
                           </div>
                         );
                       })}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className={`rounded-xl border p-3 text-xs ${
+                        isCorrect
+                          ? 'border-emerald-500/40 bg-emerald-500/10'
+                          : 'border-red-500/30 bg-red-500/5'
+                      }`}>
+                        <span className="block text-[10px] uppercase tracking-wider font-bold text-zinc-500 mb-1">
+                          Your answer
+                        </span>
+                        <span className={`font-semibold ${
+                          isCorrect ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600 dark:text-red-400'
+                        }`}>
+                          {isAnswered ? selectedOptionText ?? 'Selected option unavailable' : 'Not answered'}
+                        </span>
+                      </div>
+                      <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs">
+                        <span className="block text-[10px] uppercase tracking-wider font-bold text-zinc-500 mb-1">
+                          Correct answer
+                        </span>
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                          {correctOptionText ?? 'Correct option unavailable'}
+                        </span>
+                      </div>
                     </div>
 
                     {q.explanation && (
